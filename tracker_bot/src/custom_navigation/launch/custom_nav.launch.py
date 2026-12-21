@@ -44,7 +44,7 @@ def generate_launch_description():
         DeclareLaunchArgument("explore", default_value="false"),
         DeclareLaunchArgument("output_map_prefix", default_value="~/maps/auto_map"),
         DeclareLaunchArgument("approach_standoff_m", default_value="0.75"),
-        DeclareLaunchArgument("pil", default_value="true"),
+        DeclareLaunchArgument("pil", default_value="false"),
         DeclareLaunchArgument("uart_port", default_value="/dev/ttyUSB0"),
         DeclareLaunchArgument("uart_baud", default_value="115200"),
         DeclareLaunchArgument("pil_output_dir", default_value="~/pil_output"),

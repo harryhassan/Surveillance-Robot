@@ -234,7 +234,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'pil',
-            default_value='true',
+            default_value='false',
             description='Run path planning/smoothing on Raspberry Pi 3 over UART (PIL).'
         ),
         DeclareLaunchArgument(

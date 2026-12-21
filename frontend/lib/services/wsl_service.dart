@@ -82,6 +82,7 @@ class WslService {
           'else echo "[LAUNCHER] WARN: \$WS/install/setup.bash not found"; fi')
       ..writeln('export TURTLEBOT3_MODEL=waffle')
       ..writeln('export ROS_DOMAIN_ID=${c.rosDomainId}')
+      ..writeln('export GZ_IP=127.0.0.1')
       ..writeln('export GALLIUM_DRIVER=d3d12')
       ..writeln('export MESA_D3D12_DEFAULT_ADAPTER_NAME=NVIDIA')
       ..writeln('export YOLO_NO_INTERACTIVE=1')
