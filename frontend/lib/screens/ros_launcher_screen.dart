@@ -32,8 +32,25 @@ class _RosLauncherScreenState extends State<RosLauncherScreen> {
           child: Text('The launcher needs the Windows desktop build '
               '(flutter run -d windows).'));
     }
+    final width = MediaQuery.sizeOf(context).width;
+    if (width < 700) {
+      return Column(children: [
+        Expanded(flex: 55, child: _processList(context)),
+        const Divider(height: 1),
+        Expanded(
+          flex: 45,
+          child: Column(children: [
+            Expanded(
+              child: ConsoleView(
+                  processKey: _selected, title: wsl.def(_selected).label),
+            ),
+            _tabStrip(context),
+          ]),
+        ),
+      ]);
+    }
     // Slimmer process list on narrow windows so the console keeps room.
-    final listWidth = MediaQuery.sizeOf(context).width < 1000 ? 270.0 : 330.0;
+    final listWidth = width < 1000 ? 270.0 : 330.0;
     return Row(children: [
       SizedBox(width: listWidth, child: _processList(context)),
       const VerticalDivider(width: 1),

@@ -3,6 +3,7 @@ import '../config/app_config.dart';
 import '../services/rosbridge_service.dart';
 import '../services/dht11_service.dart';
 import '../services/pi_discovery_service.dart';
+import '../services/wsl_service.dart';
 import '../widgets/connection_badge.dart';
 
 /// Edit rosbridge URL and WSL details. Saving reconnects rosbridge.
@@ -24,6 +25,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final _gazebo = TextEditingController(text: cfg.gazeboLaunch);
   late final _api = TextEditingController(text: cfg.apiUrl);
   late final _ai = TextEditingController(text: cfg.aiUrl);
+  late final _remoteBridge = TextEditingController(text: cfg.remoteBridgeUrl);
+  late final _quickHost = TextEditingController(
+      text: Uri.tryParse(cfg.rosbridgeUrl)?.host ?? 'localhost');
   late final _piSensor = TextEditingController(text: cfg.piSensorWsUrl);
   late final _outputMap = TextEditingController(text: cfg.outputMapPrefix);
   late String _mappingMode = cfg.mappingMode;
@@ -34,7 +38,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
-    for (final c in [_url, _distro, _user, _ws, _map, _domain, _gazebo, _api, _ai, _piSensor, _outputMap]) {
+    for (final c in [_url, _distro, _user, _ws, _map, _domain, _gazebo, _api, _ai, _remoteBridge, _quickHost, _piSensor, _outputMap]) {
       c.dispose();
     }
     super.dispose();
@@ -50,6 +54,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _gazebo.text = cfg.gazeboLaunch;
     _api.text = cfg.apiUrl;
     _ai.text = cfg.aiUrl;
+    _remoteBridge.text = cfg.remoteBridgeUrl;
+    _quickHost.text = Uri.tryParse(cfg.rosbridgeUrl)?.host ?? 'localhost';
     _piSensor.text = cfg.piSensorWsUrl;
     _outputMap.text = cfg.outputMapPrefix;
     _mappingMode = cfg.mappingMode;
@@ -73,6 +79,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       apiUrl: _api.text,
       uploadLiveActivity: _upload,
       aiUrl: _ai.text,
+      remoteBridgeUrl: _remoteBridge.text,
       piSensorWsUrl: _piSensor.text,
       mappingMode: _mappingMode,
       outputMapPrefix: _outputMap.text,
@@ -86,6 +93,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         content: Text(urlChanged
             ? 'Saved. Reconnecting to ${cfg.rosbridgeUrl}…'
             : 'Saved.')));
+  }
+
+  Future<void> _applyQuickHost(String host) async {
+    final trimmed = host.trim();
+    if (trimmed.isEmpty) return;
+    await cfg.applyHost(trimmed);
+    if (!mounted) return;
+    setState(_fill);
+    RosBridgeService.instance.reconnect();
+    WslService.instance.refreshExternal();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Connected to $trimmed (ports 9090/8000/5050/5055).')),
+    );
   }
 
   Future<void> _reset() async {
@@ -162,6 +182,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 18),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('Connect Phone to Laptop (Parallel Mode)',
+                                style: Theme.of(context).textTheme.titleMedium),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Use the same Wi-Fi network (enter laptop IP) or USB with scripts/connect_android.ps1 (localhost). Updates rosbridge, Database API, AI Commander, and Remote Bridge together.',
+                            ),
+                            const SizedBox(height: 10),
+                            TextFormField(
+                              controller: _quickHost,
+                              decoration: const InputDecoration(
+                                labelText: 'Laptop IP / Host',
+                                hintText: '192.168.1.12 or localhost',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(spacing: 8, runSpacing: 8, children: [
+                              FilledButton.icon(
+                                onPressed: () => _applyQuickHost(_quickHost.text),
+                                icon: const Icon(Icons.wifi),
+                                label: const Text('Connect Wi-Fi'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: () => _applyQuickHost('localhost'),
+                                icon: const Icon(Icons.usb),
+                                label: const Text('Use USB (localhost)'),
+                              ),
+                            ]),
+                          ],
+                        ),
+                      ),
+                    ),
                     Text('rosbridge',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 10),
@@ -209,7 +269,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         hint: 'surveillance_sim surveillance_world.launch.py bridge_clock:=true'),
                     _field(_map, 'Existing map YAML', hint: '/home/harry/maps/sim_world.yaml'),
                     DropdownButtonFormField<String>(
-                      value: _mappingMode,
+                      initialValue: _mappingMode,
                       decoration: const InputDecoration(labelText: 'AMCL / SLAM mode', border: OutlineInputBorder()),
                       items: const [
                         DropdownMenuItem(value: 'auto', child: Text('Auto: localize if valid map exists; otherwise map')),
@@ -259,6 +319,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     const SizedBox(height: 10),
                     _field(_ai, 'AI server URL',
                         hint: 'http://localhost:5050',
+                        validator: (v) => AppConfig.validateHttpUrl(v ?? '')),
+                    _field(_remoteBridge, 'Mobile Remote Bridge URL',
+                        hint: 'http://localhost:5055',
                         validator: (v) => AppConfig.validateHttpUrl(v ?? '')),
                     const SizedBox(height: 8),
                     Row(children: [

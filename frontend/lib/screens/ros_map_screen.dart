@@ -126,7 +126,21 @@ class _RosMapScreenState extends State<RosMapScreen> {
         final wasYolo = isActive('yolo');
         data.clearMap();
 
-        if (worldChanged && isActive('gazebo')) {
+        if (WslService.isRemote) {
+          final ok = await WslService.instance.switchMapRemote(
+            mapYaml: mapPath,
+            gazeboLaunch: newGazebo,
+          );
+          if (!ok && mounted) {
+            _snack('Could not reach laptop remote bridge (port 5055).', error: true);
+          }
+          Future<void>.delayed(
+            Duration(seconds: worldChanged ? 16 : 5),
+            () {
+              if (mounted) data.reloadMap();
+            },
+          );
+        } else if (worldChanged && isActive('gazebo')) {
           if (wasYolo) await WslService.instance.stop('yolo');
           if (wasRviz) await WslService.instance.stop('rviz');
           if (wasAutoMap) await WslService.instance.stop('auto_map');
@@ -202,7 +216,10 @@ class _RosMapScreenState extends State<RosMapScreen> {
   // ---------------------------------------------------- click / drag input
 
   void _onDown(PointerDownEvent e) {
-    if (_mode == MapMode.pan || e.buttons != kPrimaryMouseButton) return;
+    if (_mode == MapMode.pan ||
+        (e.kind == PointerDeviceKind.mouse && e.buttons != kPrimaryMouseButton)) {
+      return;
+    }
     _downScreen = e.localPosition;
     setState(() {
       _dragFrom = _tc.toScene(e.localPosition);

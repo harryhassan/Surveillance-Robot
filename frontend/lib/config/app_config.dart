@@ -22,6 +22,7 @@ class AppConfig extends ChangeNotifier {
     _kApi: 'http://localhost:8000/api',
     _kUpload: 'true',
     _kAi: 'http://localhost:5050',
+    _kRemoteBridge: 'http://localhost:5055',
   };
 
   static const _kUrl = 'rosbridge_url';
@@ -38,6 +39,7 @@ class AppConfig extends ChangeNotifier {
   static const _kApi = 'api_url';
   static const _kUpload = 'upload_live_activity';
   static const _kAi = 'ai_url';
+  static const _kRemoteBridge = 'remote_bridge_url';
 
   final Map<String, String> _values = Map.of(defaults);
 
@@ -62,6 +64,10 @@ class AppConfig extends ChangeNotifier {
 
   /// AI Commander server (Step 13), without a trailing slash.
   String get aiUrl => _values[_kAi]!.replaceFirst(RegExp(r'/+$'), '');
+
+  /// Remote control bridge API (port 5055) for parallel mobile clients.
+  String get remoteBridgeUrl =>
+      _values[_kRemoteBridge]!.replaceFirst(RegExp(r'/+$'), '');
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -90,6 +96,7 @@ class AppConfig extends ChangeNotifier {
     String? apiUrl,
     bool? uploadLiveActivity,
     String? aiUrl,
+    String? remoteBridgeUrl,
     String? piSensorWsUrl,
     String? mappingMode,
     String? outputMapPrefix,
@@ -106,6 +113,7 @@ class AppConfig extends ChangeNotifier {
     if (apiUrl != null) _values[_kApi] = apiUrl.trim();
     if (uploadLiveActivity != null) _values[_kUpload] = '$uploadLiveActivity';
     if (aiUrl != null) _values[_kAi] = aiUrl.trim();
+    if (remoteBridgeUrl != null) _values[_kRemoteBridge] = remoteBridgeUrl.trim();
     if (piSensorWsUrl != null) _values[_kPiSensorUrl] = piSensorWsUrl.trim();
     if (mappingMode != null) _values[_kMappingMode] = mappingMode;
     if (outputMapPrefix != null) _values[_kOutputMapPrefix] = outputMapPrefix.trim();
@@ -115,6 +123,32 @@ class AppConfig extends ChangeNotifier {
       await prefs.setString(e.key, e.value);
     }
     notifyListeners();
+  }
+
+  /// Sets rosbridge, Analytics API, AI Commander, and Remote Bridge URLs from a
+  /// single host/IP (e.g. `192.168.1.12` for Wi-Fi or `localhost` for USB `adb reverse`).
+  Future<void> applyHost(String rawHost) async {
+    var host = rawHost.trim();
+    host = host.replaceFirst(RegExp(r'^[a-zA-Z]+://'), '');
+    host = host.split('/').first.split(':').first.trim();
+    if (host.isEmpty) return;
+    await save(
+      rosbridgeUrl: 'ws://$host:9090',
+      wslDistro: wslDistro,
+      linuxUser: linuxUser,
+      workspace: workspace,
+      mapYaml: mapYaml,
+      rosDomainId: rosDomainId,
+      gazeboLaunch: gazeboLaunch,
+      apiUrl: 'http://$host:8000/api',
+      uploadLiveActivity: uploadLiveActivity,
+      aiUrl: 'http://$host:5050',
+      remoteBridgeUrl: 'http://$host:5055',
+      piSensorWsUrl: piSensorWsUrl,
+      mappingMode: mappingMode,
+      outputMapPrefix: outputMapPrefix,
+      autoExploreFirstRun: autoExploreFirstRun,
+    );
   }
 
   Future<void> resetToDefaults() async {

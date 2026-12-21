@@ -213,6 +213,18 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
       startAllWait: Duration(seconds: 1),
     ),
     const RosProcessDef(
+      key: 'remote_bridge',
+      label: 'Mobile Remote Bridge',
+      description: 'Parallel Android app launcher & map sync API (port 5055)',
+      command: '"\$HOME/ai_env/bin/uvicorn" --app-dir "{launcher_dir}" '
+          'remote_control_server:app --host 0.0.0.0 --port 5055',
+      killPattern: 'uvicorn --app-dir .*remote_control_server:app',
+      requiresFile: '\$HOME/ai_env/bin/uvicorn',
+      missingHint: 'install ~/ai_env (same venv as AI Commander)',
+      bundledAssets: ['backend/remote_control_server.py'],
+      startAllWait: Duration(seconds: 1),
+    ),
+    const RosProcessDef(
       key: 'mock',
       label: 'Mock Data (testing)',
       description: 'Fake YOLO / map / AMCL / paths; pauses for real nodes',

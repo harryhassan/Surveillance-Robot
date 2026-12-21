@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:http/http.dart' as http;
 import '../config/app_config.dart';
 import '../config/ros_processes.dart';
 import 'app_state.dart';
@@ -44,8 +45,14 @@ class WslService {
   String get distro => distroOverride ?? AppConfig.instance.wslDistro;
   String get _dir => '\$HOME/$scriptDirName';
 
-  /// The launcher needs Windows desktop (wsl.exe + Process).
-  static bool get isSupported => !kIsWeb && Platform.isWindows;
+  /// True on Windows desktop where WSL processes run locally.
+  static bool get isLocal => !kIsWeb && Platform.isWindows;
+
+  /// True on mobile/non-Windows clients controlling the laptop via remote_control_server.
+  static bool get isRemote => !kIsWeb && !Platform.isWindows;
+
+  /// Launcher works locally on Windows (wsl.exe) and remotely on Android/mobile (HTTP bridge).
+  static bool get isSupported => isLocal || isRemote;
 
   /// Tests: show the launcher UI but never run wsl.exe.
   @visibleForTesting
@@ -220,6 +227,10 @@ exit 0
 
   Future<void> start(String key) async {
     if (debugNoProcesses) return;
+    if (isRemote) {
+      await _remoteStart(key);
+      return;
+    }
     final st = state(key);
     if (st.value == ProcState.starting ||
         st.value == ProcState.running ||
@@ -297,6 +308,10 @@ exit 0
 
   Future<void> stop(String key) async {
     if (debugNoProcesses) return;
+    if (isRemote) {
+      await _remoteStop(key);
+      return;
+    }
     final st = state(key);
     if (st.value == ProcState.stopping) return;
     if (!isSupported) return;
@@ -329,6 +344,21 @@ exit 0
   /// Starts every process with [RosProcessDef.inStartAll], in order, waiting
   /// [RosProcessDef.startAllWait] after each one that actually started.
   Future<void> startAll() async {
+    if (isRemote) {
+      if (debugNoProcesses || startAllRunning.value) return;
+      startAllRunning.value = true;
+      try {
+        await http
+            .post(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/start_all'))
+            .timeout(const Duration(seconds: 6));
+        await refreshExternal();
+      } catch (e) {
+        _launcher(processes.first.key, 'ERROR calling remote /start_all: $e');
+      } finally {
+        startAllRunning.value = false;
+      }
+      return;
+    }
     if (startAllRunning.value) return;
     startAllRunning.value = true;
     _cancelStartAll = false;
@@ -351,6 +381,18 @@ exit 0
 
   /// Stops everything in reverse order (also processes started outside the app).
   Future<void> stopAll() async {
+    if (isRemote) {
+      if (debugNoProcesses) return;
+      try {
+        await http
+            .post(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/stop_all'))
+            .timeout(const Duration(seconds: 6));
+        await refreshExternal();
+      } catch (e) {
+        _launcher(processes.first.key, 'ERROR calling remote /stop_all: $e');
+      }
+      return;
+    }
     _cancelStartAll = true;
     for (final d in processes.reversed) {
       final s = state(d.key).value;
@@ -364,6 +406,10 @@ exit 0
   Future<void> refreshExternal() async {
     if (debugNoProcesses) return;
     if (!isSupported) return;
+    if (isRemote) {
+      await _remoteRefresh();
+      return;
+    }
     try {
       if (!await _ensureScripts(processes.first.key)) return;
       final r = await _runBash('bash "$_dir/status.sh"');
@@ -392,6 +438,27 @@ exit 0
     }
     final maps = <String>{};
     if (current.isNotEmpty) maps.add(current);
+    if (isRemote) {
+      try {
+        final r = await http
+            .get(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/maps'))
+            .timeout(const Duration(seconds: 4));
+        if (r.statusCode == 200) {
+          final body = jsonDecode(r.body) as Map<String, dynamic>;
+          final list = body['maps'];
+          if (list is List) {
+            for (final item in list) {
+              final p = '$item'.trim();
+              if (p.endsWith('.yaml')) maps.add(p);
+            }
+          }
+        }
+      } catch (_) {
+        // Keep fallback containing current map.
+      }
+      final sorted = maps.toList()..sort();
+      return sorted;
+    }
     try {
       final r = await _runBash(r'ls -1 "$HOME/maps/"*.yaml 2>/dev/null || true');
       if (r.code == 0) {
@@ -405,6 +472,98 @@ exit 0
     }
     final sorted = maps.toList()..sort();
     return sorted;
+  }
+
+  /// Requests the laptop's remote bridge (port 5055) to switch 2D map (and
+  /// paired 3D Gazebo world) so desktop and mobile stay synchronized.
+  Future<bool> switchMapRemote({
+    required String mapYaml,
+    required String gazeboLaunch,
+  }) async {
+    if (debugNoProcesses || !isRemote) return false;
+    try {
+      final r = await http
+          .post(
+            Uri.parse('${AppConfig.instance.remoteBridgeUrl}/switch_map'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'map_yaml': mapYaml,
+              'gazebo_launch': gazeboLaunch,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+      return r.statusCode == 200;
+    } catch (e) {
+      _launcher('auto_map', 'ERROR switching map remotely: $e');
+      return false;
+    }
+  }
+
+  Future<void> _remoteStart(String key) async {
+    final st = state(key);
+    st.value = ProcState.starting;
+    _launcher(key, 'Starting $key via remote bridge…');
+    try {
+      final r = await http
+          .post(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/process/$key/start'))
+          .timeout(const Duration(seconds: 6));
+      if (r.statusCode == 200) {
+        st.value = ProcState.running;
+      } else {
+        _launcher(key, 'Remote start failed (${r.statusCode}): ${r.body}');
+        st.value = ProcState.failed;
+      }
+    } catch (e) {
+      _launcher(key, 'ERROR reaching remote bridge: $e');
+      st.value = ProcState.failed;
+    }
+  }
+
+  Future<void> _remoteStop(String key) async {
+    final st = state(key);
+    st.value = ProcState.stopping;
+    _launcher(key, 'Stopping $key via remote bridge…');
+    try {
+      final r = await http
+          .post(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/process/$key/stop'))
+          .timeout(const Duration(seconds: 15));
+      if (r.statusCode == 200) {
+        st.value = ProcState.stopped;
+      } else {
+        _launcher(key, 'Remote stop failed (${r.statusCode}): ${r.body}');
+        st.value = ProcState.failed;
+      }
+    } catch (e) {
+      _launcher(key, 'ERROR reaching remote bridge: $e');
+      st.value = ProcState.stopped;
+    }
+  }
+
+  Future<void> _remoteRefresh() async {
+    try {
+      final r = await http
+          .get(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/status'))
+          .timeout(const Duration(seconds: 4));
+      if (r.statusCode != 200) return;
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      final states = body['states'];
+      if (states is Map) {
+        states.forEach((k, v) {
+          final key = '$k';
+          if (!_states.containsKey(key)) return;
+          final st = _states[key]!;
+          final running = v == true;
+          if (running && st.value != ProcState.running) {
+            st.value = ProcState.running;
+          } else if (!running &&
+              (st.value == ProcState.running || st.value == ProcState.external)) {
+            st.value = ProcState.stopped;
+          }
+        });
+      }
+    } catch (_) {
+      // Remote bridge unreachable; leave states unchanged.
+    }
   }
 
   /// Send a line to a running process's stdin.

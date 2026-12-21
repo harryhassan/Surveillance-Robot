@@ -67,6 +67,7 @@ flutter:
     - ros_tools/mock_ros.py
     - backend/main.py
     - backend/setup_local_db.py
+    - backend/remote_control_server.py
     - ai_backend/ai_server.py
     - ai_backend/app_schema.json
     - pi_sensor/find_pi.ps1
