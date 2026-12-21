@@ -289,12 +289,6 @@ exit 0
             ? ProcState.stopped
             : ProcState.failed;
       });
-      if (key == 'auto_map') {
-        final rvizSt = state('rviz').value;
-        if (rvizSt == ProcState.stopped || rvizSt == ProcState.failed) {
-          unawaited(start('rviz'));
-        }
-      }
     } catch (e) {
       _launcher(key, 'ERROR: could not start wsl.exe: $e');
       st.value = ProcState.failed;

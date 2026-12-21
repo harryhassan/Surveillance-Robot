@@ -113,8 +113,17 @@ class MapData extends ChangeNotifier {
     _sub(Topics.goalPose, 0, onGoal);
     _sub(Topics.navStatus, 500, onNavStatus);
     _sub(Topics.orchestratorState, 500, (m) {
+      final prev = orchestratorState;
       orchestratorState = '${m['data']}';
       notifyListeners();
+      if (orchestratorState != prev &&
+          (orchestratorState == 'starting_localization' ||
+              orchestratorState == 'localized')) {
+        reloadMap();
+        Future<void>.delayed(const Duration(seconds: 3), () {
+          if (_users > 0 && image == null) reloadMap();
+        });
+      }
     });
     _sub(Topics.localizationState, 500, (m) {
       localizationState = '${m['data']}';
@@ -139,6 +148,18 @@ class MapData extends ChangeNotifier {
       s.cancel();
     }
     _subs.clear();
+  }
+
+  /// Clears the displayed map and paths immediately (e.g. while switching maps).
+  void clearMap() {
+    info = null;
+    image = null;
+    cells = const [];
+    mapReceived = null;
+    planned = const [];
+    smoothed = const [];
+    goal = null;
+    notifyListeners();
   }
 
   /// /map is transient-local (sent once). Re-subscribing makes rosbridge

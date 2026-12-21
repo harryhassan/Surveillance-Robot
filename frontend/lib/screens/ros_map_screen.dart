@@ -121,10 +121,14 @@ class _RosMapScreenState extends State<RosMapScreen> {
               st == ProcState.external;
         }
 
+        final wasRviz = isActive('rviz');
+        final wasAutoMap = isActive('auto_map');
+        final wasYolo = isActive('yolo');
+        data.clearMap();
+
         if (worldChanged && isActive('gazebo')) {
-          final wasYolo = isActive('yolo');
-          final wasAutoMap = isActive('auto_map');
           if (wasYolo) await WslService.instance.stop('yolo');
+          if (wasRviz) await WslService.instance.stop('rviz');
           if (wasAutoMap) await WslService.instance.stop('auto_map');
           await WslService.instance.stop('gazebo');
           await WslService.instance.start('gazebo');
@@ -136,12 +140,17 @@ class _RosMapScreenState extends State<RosMapScreen> {
             await Future<void>.delayed(const Duration(milliseconds: 500));
           }
           if (wasAutoMap) await WslService.instance.start('auto_map');
-          if (wasYolo) await WslService.instance.start('yolo');
+          await Future<void>.delayed(const Duration(seconds: 4));
           data.reloadMap();
-        } else if (isActive('auto_map')) {
+          if (wasRviz) await WslService.instance.start('rviz');
+          if (wasYolo) await WslService.instance.start('yolo');
+        } else if (wasAutoMap) {
+          if (wasRviz) await WslService.instance.stop('rviz');
           await WslService.instance.stop('auto_map');
           await WslService.instance.start('auto_map');
+          await Future<void>.delayed(const Duration(seconds: 4));
           data.reloadMap();
+          if (wasRviz) await WslService.instance.start('rviz');
         }
       }
     } finally {
@@ -503,7 +512,15 @@ class _RosMapScreenState extends State<RosMapScreen> {
             label: const Text('Start / remap')),
         OutlinedButton.icon(onPressed: data.explorationStatus == 'exploring' || data.explorationStatus == 'paused' ? () => data.sendOrchestratorCommand('save_and_switch') : null, icon: const Icon(Icons.save), label: const Text('Save & localize')),
         OutlinedButton.icon(onPressed: data.explorationStatus == 'exploring' || data.explorationStatus == 'paused' ? () => data.sendExplorationCommand(data.explorationStatus == 'paused' ? 'resume' : 'pause') : null, icon: Icon(data.explorationStatus == 'paused' ? Icons.play_arrow : Icons.pause), label: Text(data.explorationStatus == 'paused' ? 'Resume' : 'Pause')),
-        OutlinedButton.icon(onPressed: () => data.sendOrchestratorCommand('stop'), icon: const Icon(Icons.stop), label: const Text('Stop mapping')),
+        OutlinedButton.icon(
+            onPressed: () {
+              data.sendOrchestratorCommand('stop');
+              if (WslService.isEnabled) {
+                WslService.instance.stop('rviz');
+              }
+            },
+            icon: const Icon(Icons.stop),
+            label: const Text('Stop mapping')),
       ]),
       const SizedBox(height: 12),
       Text('Goal', style: title),

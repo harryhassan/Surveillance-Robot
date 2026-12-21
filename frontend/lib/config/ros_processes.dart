@@ -164,7 +164,7 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
       command: 'rviz2 -d "\$(ros2 pkg prefix surveillance_sim)/share/surveillance_sim/rviz/mapping.rviz" --ros-args -p use_sim_time:=true',
       killPattern: 'rviz2|rviz_launch',
       requiresPackage: 'surveillance_sim',
-      inStartAll: true,
+      inStartAll: false,
       startAllWait: Duration(seconds: 2),
     ),
     const RosProcessDef(
