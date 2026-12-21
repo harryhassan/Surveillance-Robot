@@ -41,8 +41,8 @@ ACTIONS: Dict[str, str] = SCHEMA["actions"]
 
 KEY_FILE = pathlib.Path.home() / ".config" / "surveillance" / "groq_api_key"
 PREFERRED_MODELS = [
-    "llama-3.3-70b-versatile",
     "openai/gpt-oss-120b",
+    "llama-3.3-70b-versatile",
     "openai/gpt-oss-20b",
     "llama-3.1-8b-instant",
 ]

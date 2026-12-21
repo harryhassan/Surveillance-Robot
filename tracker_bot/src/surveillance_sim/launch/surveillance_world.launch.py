@@ -16,6 +16,9 @@ from launch_ros.substitutions import FindPackageShare
 
 def launch_setup(context, *args, **kwargs):
     world_file = LaunchConfiguration('world').perform(context)
+    if os.sep not in world_file and '/' not in world_file:
+        sim_share = FindPackageShare('surveillance_sim').perform(context)
+        world_file = os.path.join(sim_share, 'worlds', world_file)
     headless = LaunchConfiguration('headless').perform(context).lower() in ['true', '1']
     paused = LaunchConfiguration('paused').perform(context).lower() in ['true', '1']
 

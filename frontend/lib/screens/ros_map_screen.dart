@@ -60,9 +60,30 @@ class _RosMapScreenState extends State<RosMapScreen> {
     });
   }
 
+  /// Maps paired with synchronized 3D Gazebo worlds sharing identical cameras.yaml geometry.
+  static const _worldForMap = <String, String>{
+    'sim_world.yaml': 'surveillance_world.sdf',
+    'warehouse_aisles.yaml': 'warehouse_aisles.sdf',
+    'office_corridor.yaml': 'office_corridor.sdf',
+  };
+
+  static String _mapLabel(String path) {
+    final name = path.split('/').last;
+    return _worldForMap.containsKey(name) ? '$name (3D World)' : '$name (2D Map)';
+  }
+
+  static String _gazeboLaunchForWorld(String worldFile) =>
+      worldFile == 'surveillance_world.sdf'
+          ? 'surveillance_sim surveillance_world.launch.py bridge_clock:=true robot:=true'
+          : 'surveillance_sim surveillance_world.launch.py bridge_clock:=true robot:=true world:=$worldFile';
+
   Future<void> _selectMap(String mapPath) async {
     final cfg = AppConfig.instance;
     final name = mapPath.split('/').last;
+    final worldFile = _worldForMap[name];
+    final newGazebo = worldFile != null ? _gazeboLaunchForWorld(worldFile) : cfg.gazeboLaunch;
+    final worldChanged = worldFile != null && newGazebo != cfg.gazeboLaunch;
+
     setState(() => _switchingMap = true);
     try {
       await cfg.save(
@@ -72,7 +93,7 @@ class _RosMapScreenState extends State<RosMapScreen> {
         workspace: cfg.workspace,
         mapYaml: mapPath,
         rosDomainId: cfg.rosDomainId,
-        gazeboLaunch: cfg.gazeboLaunch,
+        gazeboLaunch: newGazebo,
         apiUrl: cfg.apiUrl,
         uploadLiveActivity: cfg.uploadLiveActivity,
         aiUrl: cfg.aiUrl,
@@ -83,14 +104,41 @@ class _RosMapScreenState extends State<RosMapScreen> {
       );
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Switching map to $name…')),
+          SnackBar(
+            content: Text(
+              worldChanged
+                  ? 'Switching 3D world & map to $name…'
+                  : 'Switching map to $name…',
+            ),
+          ),
         );
       }
       if (WslService.isEnabled) {
-        final st = WslService.instance.state('auto_map').value;
-        if (st == ProcState.running ||
-            st == ProcState.starting ||
-            st == ProcState.external) {
+        bool isActive(String k) {
+          final st = WslService.instance.state(k).value;
+          return st == ProcState.running ||
+              st == ProcState.starting ||
+              st == ProcState.external;
+        }
+
+        if (worldChanged && isActive('gazebo')) {
+          final wasYolo = isActive('yolo');
+          final wasAutoMap = isActive('auto_map');
+          if (wasYolo) await WslService.instance.stop('yolo');
+          if (wasAutoMap) await WslService.instance.stop('auto_map');
+          await WslService.instance.stop('gazebo');
+          await WslService.instance.start('gazebo');
+          final deadline = DateTime.now().add(const Duration(seconds: 12));
+          while (mounted && DateTime.now().isBefore(deadline)) {
+            if (WslService.instance.state('gazebo').value == ProcState.failed) {
+              break;
+            }
+            await Future<void>.delayed(const Duration(milliseconds: 500));
+          }
+          if (wasAutoMap) await WslService.instance.start('auto_map');
+          if (wasYolo) await WslService.instance.start('yolo');
+          data.reloadMap();
+        } else if (isActive('auto_map')) {
           await WslService.instance.stop('auto_map');
           await WslService.instance.start('auto_map');
           data.reloadMap();
@@ -394,7 +442,7 @@ class _RosMapScreenState extends State<RosMapScreen> {
                   DropdownMenuItem(
                     value: p,
                     child: Text(
-                      p.split('/').last,
+                      _mapLabel(p),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
