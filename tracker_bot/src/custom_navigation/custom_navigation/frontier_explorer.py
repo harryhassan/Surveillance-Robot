@@ -38,7 +38,7 @@ def find_frontier_candidates(
     robot_xy: Tuple[float, float],
     min_cluster_size: int = 5,
     blacklist: Optional[Set[Tuple[int, int]]] = None,
-    blacklist_radius_cells: int = 6,
+    blacklist_radius_cells: int = 4,
 ) -> List[FrontierCandidate]:
     """Detect free cells adjacent to unknown (-1), cluster them, and return safe reachable targets."""
     h, w = occ.shape
@@ -119,9 +119,12 @@ class FrontierExplorerNode(Node):
         super().__init__("frontier_explorer_node")
         self.declare_parameter("map_frame", "map")
         self.declare_parameter("base_frame", "base_footprint")
-        self.declare_parameter("inflation_radius_m", 0.50)
-        self.declare_parameter("min_frontier_cells", 12)
-        self.declare_parameter("goal_timeout_sec", 14.0)
+        self.declare_parameter("inflation_radius_m", 0.38)
+        self.declare_parameter("min_frontier_cells", 6)
+        self.declare_parameter("goal_timeout_sec", 60.0)
+        self.declare_parameter("stall_timeout_sec", 12.0)
+        self.declare_parameter("stall_min_move_m", 0.15)
+        self.declare_parameter("settle_empty_ticks", 3)
         self.declare_parameter("auto_start", True)
         self.declare_parameter("save_on_complete", True)
         self.declare_parameter("output_map_prefix", "~/maps/auto_map")
@@ -131,6 +134,9 @@ class FrontierExplorerNode(Node):
         self.inflation_radius_m = float(self.get_parameter("inflation_radius_m").value)
         self.min_frontier_cells = int(self.get_parameter("min_frontier_cells").value)
         self.goal_timeout_sec = float(self.get_parameter("goal_timeout_sec").value)
+        self.stall_timeout_sec = float(self.get_parameter("stall_timeout_sec").value)
+        self.stall_min_move_m = float(self.get_parameter("stall_min_move_m").value)
+        self.settle_empty_ticks = int(self.get_parameter("settle_empty_ticks").value)
         self.save_on_complete = bool(self.get_parameter("save_on_complete").value)
         self.output_map_prefix = str(Path(str(self.get_parameter("output_map_prefix").value)).expanduser())
 
@@ -139,6 +145,9 @@ class FrontierExplorerNode(Node):
         self.grid_map: Optional[GridMap] = None
         self.active_goal: Optional[Tuple[float, float]] = None
         self.goal_sent_mono: float = 0.0
+        self._last_progress_xy: Optional[Tuple[float, float]] = None
+        self._last_progress_mono: float = 0.0
+        self._empty_ticks: int = 0
         self.blacklist: Set[Tuple[int, int]] = set()
         self.saved_ok: bool = False
 
@@ -267,15 +276,29 @@ class FrontierExplorerNode(Node):
         if pose is None:
             return
 
+        rx, ry, _ = pose
         if self.active_goal is not None:
-            if (time.monotonic() - self.goal_sent_mono) > self.goal_timeout_sec:
+            now_mono = time.monotonic()
+            if self._last_progress_xy is None:
+                self._last_progress_xy = (rx, ry)
+                self._last_progress_mono = now_mono
+            elif math.hypot(rx - self._last_progress_xy[0], ry - self._last_progress_xy[1]) >= self.stall_min_move_m:
+                self._last_progress_xy = (rx, ry)
+                self._last_progress_mono = now_mono
+
+            if (now_mono - self.goal_sent_mono) > self.goal_timeout_sec:
                 self.get_logger().warn("Frontier goal timed out; blacklisting.")
                 self._blacklist_active_goal()
                 self.active_goal = None
+                self._last_progress_xy = None
+            elif (now_mono - self._last_progress_mono) > self.stall_timeout_sec:
+                self.get_logger().warn("Robot stalled on frontier goal; blacklisting.")
+                self._blacklist_active_goal()
+                self.active_goal = None
+                self._last_progress_xy = None
             else:
                 return
 
-        rx, ry, _ = pose
         candidates = find_frontier_candidates(
             self.occ,
             self.grid_map,
@@ -284,6 +307,9 @@ class FrontierExplorerNode(Node):
             blacklist=self.blacklist,
         )
         if not candidates:
+            self._empty_ticks += 1
+            if self._empty_ticks < self.settle_empty_ticks:
+                return
             self._stop_motion()
             self.get_logger().info("All reachable frontiers exhausted.")
             if self.save_on_complete:
@@ -294,7 +320,11 @@ class FrontierExplorerNode(Node):
 
         best = candidates[0]
         self.active_goal = (best.wx, best.wy)
-        self.goal_sent_mono = time.monotonic()
+        now_mono = time.monotonic()
+        self.goal_sent_mono = now_mono
+        self._last_progress_xy = (rx, ry)
+        self._last_progress_mono = now_mono
+        self._empty_ticks = 0
         now = self.get_clock().now().to_msg()
         self.goal_pub.publish(make_pose_stamped(best.wx, best.wy, 0.0, self.map_frame, now))
         self.get_logger().info(

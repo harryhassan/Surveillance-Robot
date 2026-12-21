@@ -158,6 +158,16 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
       startAllWait: const Duration(seconds: 3),
     ),
     const RosProcessDef(
+      key: 'rviz',
+      label: 'RViz (Mapping & Nav)',
+      description: 'Live 3D map, LiDAR, TF, A* & spline paths, AMCL, cameras',
+      command: 'rviz2 -d "\$(ros2 pkg prefix surveillance_sim)/share/surveillance_sim/rviz/mapping.rviz" --ros-args -p use_sim_time:=true',
+      killPattern: 'rviz2|rviz_launch',
+      requiresPackage: 'surveillance_sim',
+      inStartAll: true,
+      startAllWait: Duration(seconds: 2),
+    ),
+    const RosProcessDef(
       key: 'yolo',
       label: 'YOLO Perception',
       description: 'YOLOv8 activity detection (Walking / Running / Staying)',
@@ -201,15 +211,6 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
       missingHint: 'one-time setup: bash ai_backend/setup_ai_wsl.sh in Ubuntu',
       bundledAssets: ['ai_backend/ai_server.py', 'ai_backend/app_schema.json'],
       startAllWait: Duration(seconds: 1),
-    ),
-    const RosProcessDef(
-      key: 'rviz',
-      label: 'RViz',
-      description: '3D debug view (heavy, so not in Start All)',
-      command: 'ros2 launch nav2_bringup rviz_launch.py use_sim_time:=True',
-      killPattern: 'rviz2|rviz_launch',
-      requiresPackage: 'nav2_bringup',
-      inStartAll: false,
     ),
     const RosProcessDef(
       key: 'mock',

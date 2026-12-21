@@ -12,6 +12,7 @@ from typing import Optional, Tuple
 
 import rclpy
 from ament_index_python.packages import get_package_share_directory
+from nav_msgs.msg import Path as RosPath
 from rclpy.node import Node
 from std_msgs.msg import Bool, String
 import tf2_ros
@@ -95,6 +96,8 @@ class AutoMapOrchestratorNode(Node):
         self.state_pub = self.create_publisher(String, "/orchestrator_state", latched)
         self.stop_pub = self.create_publisher(Bool, "/stop_robot", 10)
         self.exp_cmd_pub = self.create_publisher(String, "/exploration_cmd", 10)
+        self.planned_path_pub = self.create_publisher(RosPath, "/planned_path", latched)
+        self.smoothed_path_pub = self.create_publisher(RosPath, "/smoothed_path", latched)
 
         self.create_subscription(String, "/exploration_status", self._exp_status_cb, latched)
         self.create_subscription(Bool, "/localization_ready", self._loc_ready_cb, latched)
@@ -141,6 +144,13 @@ class AutoMapOrchestratorNode(Node):
             s = String()
             s.data = "save"
             self.exp_cmd_pub.publish(s)
+
+    def _clear_paths(self) -> None:
+        empty = RosPath()
+        empty.header.frame_id = "map"
+        empty.header.stamp = self.get_clock().now().to_msg()
+        self.planned_path_pub.publish(empty)
+        self.smoothed_path_pub.publish(empty)
 
     def _spawn_ros(self, args: list[str], log_path: Optional[str] = None) -> subprocess.Popen:
         out = open(log_path, "w") if log_path else subprocess.DEVNULL
@@ -223,6 +233,7 @@ class AutoMapOrchestratorNode(Node):
         _terminate_proc(self.slam_proc)
         self.nav_proc = None
         self.slam_proc = None
+        self._clear_paths()
         time.sleep(1.5)
 
         # 5. Start map_server + AMCL with validated map and captured pose
