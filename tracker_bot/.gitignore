@@ -1,0 +1,19 @@
+# Colcon build and install artifacts
+build/
+install/
+log/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# Local cache
+.cache/
+.pytest_cache/
+*.pt
+
+# Local experiment outputs
+measurements/
+*_measurement*/
+*_frames/
+measurement.json

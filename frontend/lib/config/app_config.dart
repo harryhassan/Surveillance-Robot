@@ -1,0 +1,150 @@
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// User-editable settings, saved on disk with shared_preferences.
+/// Defaults match the Phase 1 setup (see Phase 1 README).
+class AppConfig extends ChangeNotifier {
+  AppConfig._();
+  static final AppConfig instance = AppConfig._();
+
+  static const defaults = <String, String>{
+    _kUrl: 'ws://localhost:9090',
+    _kPiSensorUrl: '',
+    _kDistro: 'Ubuntu-24.04',
+    _kUser: 'harry',
+    _kWorkspace: '/home/harry/surveillance_ros_ws',
+    _kMap: '/home/harry/maps/sim_world.yaml',
+    _kDomain: '30',
+    _kGazebo: 'surveillance_sim surveillance_world.launch.py bridge_clock:=true robot:=true',
+    _kMappingMode: 'auto',
+    _kOutputMapPrefix: '/home/harry/maps/auto_map',
+    _kAutoExplore: 'true',
+    _kApi: 'http://localhost:8000/api',
+    _kUpload: 'true',
+    _kAi: 'http://localhost:5050',
+  };
+
+  static const _kUrl = 'rosbridge_url';
+  static const _kPiSensorUrl = 'pi_sensor_ws_url';
+  static const _kDistro = 'wsl_distro';
+  static const _kUser = 'linux_user';
+  static const _kWorkspace = 'ros_workspace';
+  static const _kMap = 'map_yaml';
+  static const _kDomain = 'ros_domain_id';
+  static const _kGazebo = 'gazebo_launch';
+  static const _kMappingMode = 'mapping_mode';
+  static const _kOutputMapPrefix = 'output_map_prefix';
+  static const _kAutoExplore = 'auto_explore_first_run';
+  static const _kApi = 'api_url';
+  static const _kUpload = 'upload_live_activity';
+  static const _kAi = 'ai_url';
+
+  final Map<String, String> _values = Map.of(defaults);
+
+  String get rosbridgeUrl => _values[_kUrl]!;
+  String get piSensorWsUrl => _values[_kPiSensorUrl]!.trim();
+  String get wslDistro => _values[_kDistro]!;
+  String get linuxUser => _values[_kUser]!;
+  String get workspace => _values[_kWorkspace]!;
+  String get mapYaml => _values[_kMap]!;
+  /// Gazebo launch spec (`<package> <launch_file> [args]` or a `turtlebot3_gazebo` launch file).
+  String get gazeboLaunch => _values[_kGazebo]!;
+  int get rosDomainId => int.tryParse(_values[_kDomain]!) ?? 30;
+  String get mappingMode => _values[_kMappingMode]!;
+  String get outputMapPrefix => _values[_kOutputMapPrefix]!;
+  bool get autoExploreFirstRun => _values[_kAutoExplore] != 'false';
+
+  /// Analytics API base URL (FastAPI, Step 12), without a trailing slash.
+  String get apiUrl => _values[_kApi]!.replaceFirst(RegExp(r'/+$'), '');
+
+  /// Send finished /person_activity episodes to the database.
+  bool get uploadLiveActivity => _values[_kUpload] != 'false';
+
+  /// AI Commander server (Step 13), without a trailing slash.
+  String get aiUrl => _values[_kAi]!.replaceFirst(RegExp(r'/+$'), '');
+
+  Future<void> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final k in defaults.keys) {
+      final v = prefs.getString(k);
+      if (v != null && v.isNotEmpty) _values[k] = v;
+    }
+    // Migrate the previous bundled launch default to the robot + clock world
+    // needed by the AMCL/SLAM orchestrator. Preserve any custom user command.
+    const legacyGazebo = 'surveillance_sim turtlebot3_sim_world.launch.py';
+    if (prefs.getString(_kGazebo) == legacyGazebo) {
+      _values[_kGazebo] = defaults[_kGazebo]!;
+      await prefs.setString(_kGazebo, _values[_kGazebo]!);
+    }
+    notifyListeners();
+  }
+
+  Future<void> save({
+    required String rosbridgeUrl,
+    required String wslDistro,
+    required String linuxUser,
+    required String workspace,
+    required String mapYaml,
+    required int rosDomainId,
+    required String gazeboLaunch,
+    String? apiUrl,
+    bool? uploadLiveActivity,
+    String? aiUrl,
+    String? piSensorWsUrl,
+    String? mappingMode,
+    String? outputMapPrefix,
+    bool? autoExploreFirstRun,
+  }) async {
+    _values
+      ..[_kUrl] = rosbridgeUrl.trim()
+      ..[_kDistro] = wslDistro.trim()
+      ..[_kUser] = linuxUser.trim()
+      ..[_kWorkspace] = workspace.trim()
+      ..[_kMap] = mapYaml.trim()
+      ..[_kDomain] = '$rosDomainId'
+      ..[_kGazebo] = gazeboLaunch.trim();
+    if (apiUrl != null) _values[_kApi] = apiUrl.trim();
+    if (uploadLiveActivity != null) _values[_kUpload] = '$uploadLiveActivity';
+    if (aiUrl != null) _values[_kAi] = aiUrl.trim();
+    if (piSensorWsUrl != null) _values[_kPiSensorUrl] = piSensorWsUrl.trim();
+    if (mappingMode != null) _values[_kMappingMode] = mappingMode;
+    if (outputMapPrefix != null) _values[_kOutputMapPrefix] = outputMapPrefix.trim();
+    if (autoExploreFirstRun != null) _values[_kAutoExplore] = '$autoExploreFirstRun';
+    final prefs = await SharedPreferences.getInstance();
+    for (final e in _values.entries) {
+      await prefs.setString(e.key, e.value);
+    }
+    notifyListeners();
+  }
+
+  Future<void> resetToDefaults() async {
+    _values
+      ..clear()
+      ..addAll(defaults);
+    final prefs = await SharedPreferences.getInstance();
+    for (final k in defaults.keys) {
+      await prefs.remove(k);
+    }
+    notifyListeners();
+  }
+
+  /// Returns an error message, or null if [url] is a usable WebSocket URL.
+  static String? validateWsUrl(String url) {
+    final u = Uri.tryParse(url.trim());
+    if (u == null || !(u.scheme == 'ws' || u.scheme == 'wss')) {
+      return 'Must start with ws:// or wss://';
+    }
+    if (u.host.isEmpty) return 'Missing host (e.g. localhost)';
+    return null;
+  }
+
+  /// Returns an error message, or null if [url] is a usable HTTP URL.
+  static String? validateHttpUrl(String url) {
+    final u = Uri.tryParse(url.trim());
+    if (u == null || !(u.scheme == 'http' || u.scheme == 'https')) {
+      return 'Must start with http:// or https://';
+    }
+    if (u.host.isEmpty) return 'Missing host (e.g. localhost)';
+    return null;
+  }
+}
