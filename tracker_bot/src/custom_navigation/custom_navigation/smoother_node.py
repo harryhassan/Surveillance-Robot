@@ -21,8 +21,8 @@ class PathSmootherNode(Node):
         super().__init__("smoother_node")
         self.declare_parameter("map_frame", "map")
         self.declare_parameter("num_points", 160)
-        self.declare_parameter("max_segment_len_m", 0.65)
-        self.declare_parameter("corner_offset_m", 0.25)
+        self.declare_parameter("max_segment_len_m", 0.75)
+        self.declare_parameter("corner_offset_m", 0.75)
         self.declare_parameter("inflation_radius_m", 0.26)
 
         self.map_frame = str(self.get_parameter("map_frame").value)

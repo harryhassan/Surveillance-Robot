@@ -6,7 +6,7 @@ import math
 from typing import List, Optional, Tuple
 
 import numpy as np
-from scipy.interpolate import CubicSpline
+from scipy.interpolate import BSpline
 
 from .grid_map import GridMap
 
@@ -17,15 +17,15 @@ class PathSmootherCore:
     def __init__(
         self,
         num_points: int = 160,
-        max_segment_len_m: float = 0.65,
-        corner_offset_m: float = 0.25,
+        max_segment_len_m: float = 0.75,
+        corner_offset_m: float = 0.75,
     ) -> None:
         self.num_points = max(10, int(num_points))
         self.max_segment_len_m = float(max_segment_len_m)
         self.corner_offset_m = float(corner_offset_m)
 
     def _subdivide_for_shape(self, pts: np.ndarray) -> np.ndarray:
-        """Insert helper points along long chords to prevent cubic overshoot near corners."""
+        """Build a corner-guarded B-spline control polygon that visibly rounds corners."""
         if len(pts) <= 2:
             return pts
 
@@ -37,23 +37,32 @@ class PathSmootherCore:
             if length < 1e-4:
                 continue
 
-            # Corner-guard samples near interior vertices + uniform chord spacing
-            if self.corner_offset_m > 0.0 and length > 2.2 * self.corner_offset_m:
-                u = seg / length
-                if i > 0:
-                    refined.append(p0 + u * self.corner_offset_m)
-                steps = max(1, int(math.floor(length / self.max_segment_len_m)))
+            u = seg / length
+            offset = min(self.corner_offset_m, 0.45 * length) if self.corner_offset_m > 0.0 else 0.0
+
+            start_pt = p0
+            if i > 0 and offset > 0.05:
+                entry = p0 + u * offset
+                if np.linalg.norm(entry - refined[-1]) > 0.03:
+                    refined.append(entry)
+                start_pt = entry
+
+            end_pt = p1
+            if i < len(pts) - 2 and offset > 0.05:
+                end_pt = p1 - u * offset
+
+            span_vec = end_pt - start_pt
+            span = float(np.linalg.norm(span_vec))
+            if span > self.max_segment_len_m:
+                steps = max(2, int(math.ceil(span / self.max_segment_len_m)))
                 for k in range(1, steps):
-                    t = k / steps
-                    pt = p0 + t * seg
-                    if np.linalg.norm(pt - refined[-1]) > 0.08 and np.linalg.norm(p1 - pt) > 0.08:
-                        refined.append(pt)
-                if i < len(pts) - 2:
-                    refined.append(p1 - u * self.corner_offset_m)
-            elif length > self.max_segment_len_m:
-                steps = max(2, int(math.ceil(length / self.max_segment_len_m)))
-                for k in range(1, steps):
-                    refined.append(p0 + (k / steps) * seg)
+                    mid = start_pt + (k / steps) * span_vec
+                    if np.linalg.norm(mid - refined[-1]) > 0.03 and np.linalg.norm(end_pt - mid) > 0.03:
+                        refined.append(mid)
+
+            if i < len(pts) - 2 and offset > 0.05:
+                if np.linalg.norm(end_pt - refined[-1]) > 0.03:
+                    refined.append(end_pt)
 
             if np.linalg.norm(p1 - refined[-1]) > 1e-3:
                 refined.append(p1)
@@ -108,17 +117,23 @@ class PathSmootherCore:
             if len(ctrl) <= 2:
                 chosen = linear_samples
             else:
-                s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(ctrl, axis=0), axis=1))])
-                total = float(s[-1])
-                s_eval = np.linspace(0.0, total, self.num_points)
-                cs_x = CubicSpline(s, ctrl[:, 0], bc_type="not-a-knot")
-                cs_y = CubicSpline(s, ctrl[:, 1], bc_type="not-a-knot")
-                spline_samples = np.column_stack([cs_x(s_eval), cs_y(s_eval)])
+                n = len(ctrl)
+                k = min(3, n - 1)
+                knots = np.concatenate([
+                    np.zeros(k + 1),
+                    np.linspace(0.0, 1.0, n - k + 1)[1:-1],
+                    np.ones(k + 1),
+                ])
+                t_dense = np.linspace(0.0, 1.0, max(400, self.num_points * 3))
+                bs_x = BSpline(knots, ctrl[:, 0], k)
+                bs_y = BSpline(knots, ctrl[:, 1], k)
+                dense_curve = np.column_stack([bs_x(t_dense), bs_y(t_dense)])
+                spline_samples = self._sample_linear(dense_curve, self.num_points)
 
                 chosen = spline_samples
                 if grid_map is not None:
-                    # Blend toward safe linear polyline if spline overshoot touches inflated obstacles
-                    for alpha in (1.0, 0.7, 0.4, 0.15, 0.0):
+                    # Blend toward safe linear polyline if curve rounding touches inflated obstacles
+                    for alpha in (1.0, 0.8, 0.6, 0.4, 0.2, 0.0):
                         cand = alpha * spline_samples + (1.0 - alpha) * linear_samples
                         collision = False
                         for px, py in cand:

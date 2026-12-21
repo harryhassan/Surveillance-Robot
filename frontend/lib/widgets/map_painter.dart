@@ -46,15 +46,22 @@ class MapPainter extends CustomPainter {
 
     Offset sc(double x, double y) => worldToScene(info, x, y);
 
-    // Paths: smoothed under planned, so the red waypoints stay visible.
-    _polyline(canvas, data.smoothed.map((p) => sc(p.$1, p.$2)).toList(),
-        MapColors.smoothed, 3 * px);
+    // Paths: dashed red A* underneath with waypoint dots, solid green B-spline on top.
     final raw = data.planned.map((p) => sc(p.$1, p.$2)).toList();
-    _polyline(canvas, raw, MapColors.planned, 2 * px);
+    _dashedPolyline(
+      canvas,
+      raw,
+      MapColors.planned.withValues(alpha: 0.85),
+      1.6 * px,
+      dash: 7 * px,
+      gap: 5 * px,
+    );
     final dot = Paint()..color = MapColors.planned;
     for (final p in raw) {
-      canvas.drawCircle(p, 3.5 * px, dot);
+      canvas.drawCircle(p, 3.0 * px, dot);
     }
+    _polyline(canvas, data.smoothed.map((p) => sc(p.$1, p.$2)).toList(),
+        MapColors.smoothed, 3.2 * px);
 
     // Goal.
     final g = data.goal;
@@ -114,6 +121,36 @@ class MapPainter extends CustomPainter {
           ..strokeWidth = width
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round);
+  }
+
+  void _dashedPolyline(
+    Canvas canvas,
+    List<Offset> pts,
+    Color color,
+    double width, {
+    required double dash,
+    required double gap,
+  }) {
+    if (pts.length < 2) return;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round;
+    final step = dash + gap;
+    for (var i = 0; i < pts.length - 1; i++) {
+      final a = pts[i];
+      final b = pts[i + 1];
+      final total = (b - a).distance;
+      if (total < 1e-4) continue;
+      final dir = (b - a) / total;
+      var dist = 0.0;
+      while (dist < total) {
+        final end = math.min(dist + dash, total);
+        canvas.drawLine(a + dir * dist, a + dir * end, paint);
+        dist += step;
+      }
+    }
   }
 
   /// Arrow from [from] pointing along world [yaw] (scene y is down).

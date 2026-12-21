@@ -32,8 +32,8 @@ smoother_node:
   ros__parameters:
     map_frame: "map"
     num_points: 160
-    max_segment_len_m: 0.65
-    corner_offset_m: 0.25
+    max_segment_len_m: 0.75
+    corner_offset_m: 0.75
     inflation_radius_m: 0.26
 
 tb3_mpc_controller:
