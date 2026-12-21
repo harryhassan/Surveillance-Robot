@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import '../config/app_config.dart';
 import '../config/topics.dart';
 import '../services/map_data.dart';
+import '../services/wsl_service.dart';
 import '../utils/activity_style.dart';
 import '../utils/map_math.dart';
 import '../utils/ros_math.dart';
@@ -29,6 +31,9 @@ class _RosMapScreenState extends State<RosMapScreen> {
   Offset? _downScreen;
   Size _viewport = Size.zero;
   MapInfo? _fittedFor;
+  List<String> _availableMaps = [AppConfig.instance.mapYaml];
+  bool _loadingMaps = false;
+  bool _switchingMap = false;
 
   /// Movement below this (screen px) counts as a click, not a drag.
   static const clickSlop = 6.0;
@@ -37,6 +42,63 @@ class _RosMapScreenState extends State<RosMapScreen> {
   void initState() {
     super.initState();
     data.attach();
+    _refreshMaps();
+  }
+
+  Future<void> _refreshMaps() async {
+    if (!WslService.isEnabled) return;
+    if (_loadingMaps) return;
+    setState(() => _loadingMaps = true);
+    final found = await WslService.instance.listMaps();
+    if (!mounted) return;
+    final current = AppConfig.instance.mapYaml;
+    final merged = <String>{...found, if (current.isNotEmpty) current}.toList()
+      ..sort();
+    setState(() {
+      _availableMaps = merged;
+      _loadingMaps = false;
+    });
+  }
+
+  Future<void> _selectMap(String mapPath) async {
+    final cfg = AppConfig.instance;
+    final name = mapPath.split('/').last;
+    setState(() => _switchingMap = true);
+    try {
+      await cfg.save(
+        rosbridgeUrl: cfg.rosbridgeUrl,
+        wslDistro: cfg.wslDistro,
+        linuxUser: cfg.linuxUser,
+        workspace: cfg.workspace,
+        mapYaml: mapPath,
+        rosDomainId: cfg.rosDomainId,
+        gazeboLaunch: cfg.gazeboLaunch,
+        apiUrl: cfg.apiUrl,
+        uploadLiveActivity: cfg.uploadLiveActivity,
+        aiUrl: cfg.aiUrl,
+        piSensorWsUrl: cfg.piSensorWsUrl,
+        mappingMode: cfg.mappingMode,
+        outputMapPrefix: cfg.outputMapPrefix,
+        autoExploreFirstRun: cfg.autoExploreFirstRun,
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Switching map to $name…')),
+        );
+      }
+      if (WslService.isEnabled) {
+        final st = WslService.instance.state('auto_map').value;
+        if (st == ProcState.running ||
+            st == ProcState.starting ||
+            st == ProcState.external) {
+          await WslService.instance.stop('auto_map');
+          await WslService.instance.start('auto_map');
+          data.reloadMap();
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _switchingMap = false);
+    }
   }
 
   @override
@@ -289,7 +351,11 @@ class _RosMapScreenState extends State<RosMapScreen> {
     final r = data.robot;
     final g = data.goal;
     final title = Theme.of(context).textTheme.titleSmall;
-    return ListView(padding: const EdgeInsets.all(12), children: [
+    return SingleChildScrollView(
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
       Text('Mode', style: title),
       const SizedBox(height: 6),
       // Chips wrap instead of overflowing in the narrow panel.
@@ -306,7 +372,57 @@ class _RosMapScreenState extends State<RosMapScreen> {
             onSelected: (_) => setState(() => _mode = mode),
           ),
       ]),
-      const SizedBox(height: 16),
+      const SizedBox(height: 12),
+      Builder(builder: (_) {
+        final currentMap = AppConfig.instance.mapYaml;
+        final items = _availableMaps.contains(currentMap)
+            ? _availableMaps
+            : ([currentMap, ..._availableMaps]..sort());
+        return Row(children: [
+          Expanded(
+            child: DropdownButtonFormField<String>(
+              key: ValueKey(currentMap),
+              initialValue: currentMap,
+              isExpanded: true,
+              decoration: const InputDecoration(
+                labelText: 'Saved map',
+                isDense: true,
+                border: OutlineInputBorder(),
+              ),
+              items: [
+                for (final p in items)
+                  DropdownMenuItem(
+                    value: p,
+                    child: Text(
+                      p.split('/').last,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+              onChanged: _switchingMap
+                  ? null
+                  : (v) {
+                      if (v != null && v != AppConfig.instance.mapYaml) {
+                        _selectMap(v);
+                      }
+                    },
+            ),
+          ),
+          const SizedBox(width: 4),
+          IconButton(
+            tooltip: 'Refresh maps in ~/maps',
+            onPressed: _loadingMaps ? null : _refreshMaps,
+            icon: _loadingMaps
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh, size: 20),
+          ),
+        ]);
+      }),
+      const SizedBox(height: 12),
       Text('Robot', style: title),
       _kv('Pose from', data.poseSource,
           warn: !data.poseSource.startsWith('AMCL') && r != null),
@@ -325,7 +441,18 @@ class _RosMapScreenState extends State<RosMapScreen> {
       _kv('Nav status', data.navStatus ?? '—'),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
-        OutlinedButton.icon(onPressed: () => data.sendOrchestratorCommand('remap'), icon: const Icon(Icons.explore), label: const Text('Start / remap')),
+        OutlinedButton.icon(
+            onPressed: () {
+              data.sendOrchestratorCommand('remap');
+              if (WslService.isEnabled) {
+                final rvizSt = WslService.instance.state('rviz').value;
+                if (rvizSt == ProcState.stopped || rvizSt == ProcState.failed) {
+                  WslService.instance.start('rviz');
+                }
+              }
+            },
+            icon: const Icon(Icons.explore),
+            label: const Text('Start / remap')),
         OutlinedButton.icon(onPressed: data.explorationStatus == 'exploring' || data.explorationStatus == 'paused' ? () => data.sendOrchestratorCommand('save_and_switch') : null, icon: const Icon(Icons.save), label: const Text('Save & localize')),
         OutlinedButton.icon(onPressed: data.explorationStatus == 'exploring' || data.explorationStatus == 'paused' ? () => data.sendExplorationCommand(data.explorationStatus == 'paused' ? 'resume' : 'pause') : null, icon: Icon(data.explorationStatus == 'paused' ? Icons.play_arrow : Icons.pause), label: Text(data.explorationStatus == 'paused' ? 'Resume' : 'Pause')),
         OutlinedButton.icon(onPressed: () => data.sendOrchestratorCommand('stop'), icon: const Icon(Icons.stop), label: const Text('Stop mapping')),
@@ -390,7 +517,9 @@ class _RosMapScreenState extends State<RosMapScreen> {
       _legend(MapColors.goal, 'Goal (/goal_pose)'),
       _legend(const Color(0xFF212121), 'Wall'),
       _legend(const Color(0xFF9E9E9E), 'Unknown'),
-    ]);
+        ],
+      ),
+    );
   }
 
   Widget _kv(String k, String v, {bool warn = false}) => Padding(

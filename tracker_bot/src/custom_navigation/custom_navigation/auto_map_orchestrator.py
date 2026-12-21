@@ -179,6 +179,11 @@ class AutoMapOrchestratorNode(Node):
             "nav_mode:=slam",
             "explore:=true",
             "approach_standoff_m:=0.0",
+            "v_max:=0.44",
+            "w_max:=1.8",
+            "goal_tolerance:=0.32",
+            "slow_down_dist:=0.30",
+            "rotate_in_place_thresh:=1.25",
             f"output_map_prefix:={self.output_map_prefix}",
         ])
 

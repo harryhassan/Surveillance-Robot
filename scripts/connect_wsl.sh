@@ -102,12 +102,17 @@ for pkg in "${PACKAGES[@]}"; do
   echo "      $pkg -> $resolved"
 done
 
-echo "==> Step 3: Copying example map to $HOME/maps/"
+echo "==> Step 3: Copying maps to $HOME/maps/"
 mkdir -p "$HOME/maps"
-cp "$TRACKER_BOT_REPO/maps/sim_world.yaml" \
-   "$TRACKER_BOT_REPO/maps/sim_world.pgm" \
-   "$HOME/maps/"
-echo "    Copied sim_world.yaml and sim_world.pgm"
+shopt -s nullglob
+map_files=("$TRACKER_BOT_REPO/maps/"*.yaml "$TRACKER_BOT_REPO/maps/"*.pgm "$TRACKER_BOT_REPO/maps/"*.png)
+shopt -u nullglob
+if [[ ${#map_files[@]} -gt 0 ]]; then
+  cp "${map_files[@]}" "$HOME/maps/"
+  echo "    Copied ${#map_files[@]} map file(s) from $TRACKER_BOT_REPO/maps/"
+else
+  echo "    WARN: No map files found in $TRACKER_BOT_REPO/maps/"
+fi
 
 echo "==> Step 4: Sourcing ROS 2 Jazzy and building workspace"
 if [[ ! -f /opt/ros/jazzy/setup.bash ]]; then

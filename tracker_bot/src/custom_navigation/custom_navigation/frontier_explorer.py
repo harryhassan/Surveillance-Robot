@@ -121,10 +121,10 @@ class FrontierExplorerNode(Node):
         self.declare_parameter("base_frame", "base_footprint")
         self.declare_parameter("inflation_radius_m", 0.38)
         self.declare_parameter("min_frontier_cells", 6)
-        self.declare_parameter("goal_timeout_sec", 60.0)
-        self.declare_parameter("stall_timeout_sec", 12.0)
+        self.declare_parameter("goal_timeout_sec", 40.0)
+        self.declare_parameter("stall_timeout_sec", 8.0)
         self.declare_parameter("stall_min_move_m", 0.15)
-        self.declare_parameter("settle_empty_ticks", 3)
+        self.declare_parameter("settle_empty_ticks", 2)
         self.declare_parameter("auto_start", True)
         self.declare_parameter("save_on_complete", True)
         self.declare_parameter("output_map_prefix", "~/maps/auto_map")
@@ -163,7 +163,7 @@ class FrontierExplorerNode(Node):
         self.create_subscription(String, "/nav_status", self._nav_status_cb, 10)
         self.create_subscription(String, "/exploration_cmd", self._cmd_cb, 10)
 
-        self.create_timer(0.75, self._tick)
+        self.create_timer(0.4, self._tick)
         self._publish_status(self.state)
         self.get_logger().info(
             f"FrontierExplorerNode ready (state={self.state}, output={self.output_map_prefix})"
@@ -268,6 +268,31 @@ class FrontierExplorerNode(Node):
             self._publish_status("failed")
             return False
 
+    def _has_frontier_near(self, wx: float, wy: float, radius_cells: int = 16) -> bool:
+        if self.occ is None or self.grid_map is None:
+            return True
+        h, w = self.occ.shape
+        cr, cc = self.grid_map.world_to_grid(wx, wy)
+        r0 = max(0, cr - radius_cells)
+        r1 = min(h, cr + radius_cells + 1)
+        c0 = max(0, cc - radius_cells)
+        c1 = min(w, cc + radius_cells + 1)
+        if r0 >= r1 or c0 >= c1:
+            return False
+        patch = self.occ[r0:r1, c0:c1]
+        free_mask = patch == 0
+        if not np.any(free_mask):
+            return False
+        unknown_mask = patch == -1
+        if not np.any(unknown_mask):
+            return False
+        adj_unknown = np.zeros_like(free_mask, dtype=bool)
+        adj_unknown[1:, :] |= unknown_mask[:-1, :]
+        adj_unknown[:-1, :] |= unknown_mask[1:, :]
+        adj_unknown[:, 1:] |= unknown_mask[:, :-1]
+        adj_unknown[:, :-1] |= unknown_mask[:, 1:]
+        return bool(np.any(free_mask & adj_unknown))
+
     def _tick(self) -> None:
         if self.state != "exploring" or self.occ is None or self.grid_map is None:
             return
@@ -286,7 +311,11 @@ class FrontierExplorerNode(Node):
                 self._last_progress_xy = (rx, ry)
                 self._last_progress_mono = now_mono
 
-            if (now_mono - self.goal_sent_mono) > self.goal_timeout_sec:
+            if not self._has_frontier_near(*self.active_goal):
+                self.get_logger().info("Active frontier already cleared by LiDAR; retargeting next frontier.")
+                self.active_goal = None
+                self._last_progress_xy = None
+            elif (now_mono - self.goal_sent_mono) > self.goal_timeout_sec:
                 self.get_logger().warn("Frontier goal timed out; blacklisting.")
                 self._blacklist_active_goal()
                 self.active_goal = None

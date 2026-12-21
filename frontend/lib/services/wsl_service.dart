@@ -51,6 +51,9 @@ class WslService {
   @visibleForTesting
   static bool debugNoProcesses = false;
 
+  /// True when WSL process control is supported and not disabled in tests.
+  static bool get isEnabled => isSupported && !debugNoProcesses;
+
   List<RosProcessDef> get processes => _definitions(AppConfig.instance);
   RosProcessDef def(String key) => processes.firstWhere((d) => d.key == key);
 
@@ -286,6 +289,12 @@ exit 0
             ? ProcState.stopped
             : ProcState.failed;
       });
+      if (key == 'auto_map') {
+        final rvizSt = state('rviz').value;
+        if (rvizSt == ProcState.stopped || rvizSt == ProcState.failed) {
+          unawaited(start('rviz'));
+        }
+      }
     } catch (e) {
       _launcher(key, 'ERROR: could not start wsl.exe: $e');
       st.value = ProcState.failed;
@@ -378,6 +387,30 @@ exit 0
     } catch (_) {
       // WSL not reachable; leave states as they are
     }
+  }
+
+  /// Returns sorted `*.yaml` map paths found under `$HOME/maps/` in WSL,
+  /// always including the currently configured [AppConfig.mapYaml].
+  Future<List<String>> listMaps() async {
+    final current = AppConfig.instance.mapYaml.trim();
+    if (debugNoProcesses || !isSupported) {
+      return current.isEmpty ? const [] : [current];
+    }
+    final maps = <String>{};
+    if (current.isNotEmpty) maps.add(current);
+    try {
+      final r = await _runBash(r'ls -1 "$HOME/maps/"*.yaml 2>/dev/null || true');
+      if (r.code == 0) {
+        for (final line in const LineSplitter().convert(r.out)) {
+          final p = line.trim();
+          if (p.endsWith('.yaml')) maps.add(p);
+        }
+      }
+    } catch (_) {
+      // Keep fallback list containing current map.
+    }
+    final sorted = maps.toList()..sort();
+    return sorted;
   }
 
   /// Send a line to a running process's stdin.

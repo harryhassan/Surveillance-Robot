@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:surveillance_app/screens/ros_map_screen.dart';
 import 'package:surveillance_app/services/map_data.dart';
+import 'package:surveillance_app/services/wsl_service.dart';
 import 'package:surveillance_app/utils/map_math.dart';
 
 const m = MapInfo(width: 4, height: 3, resolution: 0.5, originX: -1, originY: -2);
@@ -21,6 +22,9 @@ Map<String, dynamic> gridMsg(MapInfo i, List<int> data) => {
     };
 
 void main() {
+  setUpAll(() => WslService.debugNoProcesses = true);
+  tearDownAll(() => WslService.debugNoProcesses = false);
+
   group('map_math', () {
     test('world ↔ scene round trip; origin is the bottom-left corner', () {
       expect(worldToScene(m, -1, -2), const Offset(0, 3)); // bottom-left

@@ -30,6 +30,11 @@ def generate_launch_description():
     uart_port = LaunchConfiguration("uart_port")
     uart_baud = LaunchConfiguration("uart_baud")
     pil_output_dir = LaunchConfiguration("pil_output_dir")
+    v_max = LaunchConfiguration("v_max")
+    w_max = LaunchConfiguration("w_max")
+    goal_tolerance = LaunchConfiguration("goal_tolerance")
+    slow_down_dist = LaunchConfiguration("slow_down_dist")
+    rotate_in_place_thresh = LaunchConfiguration("rotate_in_place_thresh")
 
     return LaunchDescription([
         DeclareLaunchArgument("use_sim_time", default_value="true"),
@@ -48,6 +53,11 @@ def generate_launch_description():
         DeclareLaunchArgument("uart_port", default_value="/dev/ttyUSB0"),
         DeclareLaunchArgument("uart_baud", default_value="115200"),
         DeclareLaunchArgument("pil_output_dir", default_value="~/pil_output"),
+        DeclareLaunchArgument("v_max", default_value="0.26"),
+        DeclareLaunchArgument("w_max", default_value="1.2"),
+        DeclareLaunchArgument("goal_tolerance", default_value="0.16"),
+        DeclareLaunchArgument("slow_down_dist", default_value="0.55"),
+        DeclareLaunchArgument("rotate_in_place_thresh", default_value="0.55"),
         Node(
             package="custom_navigation",
             executable="bringup_gate_node",
@@ -110,6 +120,11 @@ def generate_launch_description():
                     "use_sim_time": use_sim_time,
                     "controller_mode": controller_mode,
                     "use_scan_shield": use_scan_shield,
+                    "v_max": ParameterValue(v_max, value_type=float),
+                    "w_max": ParameterValue(w_max, value_type=float),
+                    "goal_tolerance": ParameterValue(goal_tolerance, value_type=float),
+                    "slow_down_dist": ParameterValue(slow_down_dist, value_type=float),
+                    "rotate_in_place_thresh": ParameterValue(rotate_in_place_thresh, value_type=float),
                 },
             ],
         ),
