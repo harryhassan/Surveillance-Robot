@@ -100,7 +100,7 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
       label: 'Gazebo Simulation',
       description: 'World + simulation (${gz.pkg}: ${gz.launch})',
       command: 'ros2 launch ${gz.pkg} ${gz.launch}',
-      killPattern: 'gz sim|parameter_bridge|robot_state_publisher|turtlebot3_gazebo|surveillance_sim',
+      killPattern: 'gz sim|parameter_bridge|robot_state_publisher|turtlebot3_gazebo|surveillance_world\\.launch|robot_mapping\\.launch',
       requiresPackage: gz.pkg,
       startAllWait: const Duration(seconds: 15), // Gazebo is slow to come up
     ),
@@ -152,7 +152,7 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
           '-p existing_map_yaml:="$map" '
           '-p output_map_prefix:="$outputPrefix" '
           '-p auto_explore_first_run:=${c.autoExploreFirstRun}',
-      killPattern: 'auto_map_manager|auto_map_orchestrator',
+      killPattern: 'auto_map_manager|auto_map_orchestrator|localization_launch|nav2_amcl/amcl|nav2_map_server/map_server|lifecycle_manager_localization|slam_toolbox|custom_nav\\.launch|bringup_gate_node|planner_node|smoother_node|tb3_mpc_controller|frontier_explorer_node',
       requiresPackage: 'custom_navigation',
       missingHint: 'built with AMCL and automatic mapping support',
       startAllWait: const Duration(seconds: 3),
