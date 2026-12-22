@@ -228,6 +228,27 @@ def test_frontier_explorer_finds_reachable_clusters_and_respects_blacklist():
     assert find_frontier_candidates(occ_done, gm, robot_xy=(0.0, 0.0), min_cluster_size=5) == []
 
 
+def test_frontier_explorer_handles_corner_ring_scan():
+    from custom_navigation.frontier_explorer import find_frontier_candidates
+
+    # Model a robot in a NE corner with walls on N & E and a small ~1.2m diamond
+    # of free cells surrounded by unknown (-1) cells.
+    occ = np.full((80, 80), -1, dtype=np.int16)
+    cr, cc = 40, 40
+    for r in range(80):
+        for c in range(80):
+            if abs(r - cr) + abs(c - cc) <= 18:
+                occ[r, c] = 0
+    # N & E walls right beside the corner scan
+    occ[cr + 12 : cr + 14, cc - 12 : cc + 14] = 100
+    occ[cr - 12 : cr + 14, cc + 12 : cc + 14] = 100
+    gm = GridMap(occ, resolution=0.05, origin_x=-2.0, origin_y=-2.0, inflation_radius_m=0.22)
+
+    cands = find_frontier_candidates(occ, gm, robot_xy=(0.0, 0.0), min_cluster_size=5)
+    assert len(cands) >= 1, "Corner ring scan must yield reachable frontier targets"
+    assert all(math.hypot(c.wx, c.wy) >= 0.35 for c in cands)
+
+
 def test_orchestrator_mode_selection(tmp_path):
     from custom_navigation.auto_map_orchestrator import choose_initial_mode
 

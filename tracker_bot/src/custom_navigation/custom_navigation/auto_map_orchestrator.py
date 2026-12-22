@@ -94,6 +94,8 @@ class AutoMapOrchestratorNode(Node):
         self.localization_ready: bool = False
         self.handover_in_progress: bool = False
         self.handover_requested: bool = False
+        self._slam_started_mono: float = 0.0
+        self._saw_exploring_in_session: bool = False
 
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -102,6 +104,7 @@ class AutoMapOrchestratorNode(Node):
         self.state_pub = self.create_publisher(String, "/orchestrator_state", latched)
         self.stop_pub = self.create_publisher(Bool, "/stop_robot", 10)
         self.exp_cmd_pub = self.create_publisher(String, "/exploration_cmd", 10)
+        self.exp_status_pub = self.create_publisher(String, "/exploration_status", latched)
         self.planned_path_pub = self.create_publisher(RosPath, "/planned_path", latched)
         self.smoothed_path_pub = self.create_publisher(RosPath, "/smoothed_path", latched)
 
@@ -132,6 +135,18 @@ class AutoMapOrchestratorNode(Node):
 
     def _exp_status_cb(self, msg: String) -> None:
         self.exploration_status = msg.data
+        if (
+            self.active_mode == "mapping"
+            and msg.data in ("exploring", "saving_map")
+            and (time.monotonic() - self._slam_started_mono) >= 0.8
+        ):
+            self._saw_exploring_in_session = True
+
+    def _publish_exp_status(self, status: str) -> None:
+        self.exploration_status = status
+        msg = String()
+        msg.data = status
+        self.exp_status_pub.publish(msg)
 
     def _loc_ready_cb(self, msg: Bool) -> None:
         self.localization_ready = bool(msg.data)
@@ -169,6 +184,12 @@ class AutoMapOrchestratorNode(Node):
 
     def _start_slam(self) -> None:
         self.stop_all()
+        self.handover_requested = False
+        self.handover_in_progress = False
+        self._saw_exploring_in_session = False
+        self._slam_started_mono = time.monotonic()
+        self._publish_exp_status("starting")
+        self._clear_paths()
         self._publish_state("mapping")
         sim_share = get_package_share_directory("surveillance_sim")
         slam_params = os.path.join(sim_share, "config", "slam_params.yaml")
@@ -196,6 +217,8 @@ class AutoMapOrchestratorNode(Node):
     def _start_localize(self, map_yaml: str, ix: float, iy: float, iyaw: float) -> None:
         self.stop_all()
         self.localization_ready = False
+        self._saw_exploring_in_session = False
+        self._publish_exp_status("idle")
         self._publish_state("starting_localization")
         sim_share = get_package_share_directory("surveillance_sim")
         amcl_params = os.path.join(sim_share, "config", "amcl_params.yaml")
@@ -259,6 +282,9 @@ class AutoMapOrchestratorNode(Node):
     def _tick(self) -> None:
         if self.active_mode == "mapping" and not self.handover_in_progress:
             if self.exploration_status == "completed":
+                elapsed = time.monotonic() - self._slam_started_mono
+                if not ((self._saw_exploring_in_session and elapsed >= 4.0) or self.handover_requested):
+                    return
                 self.handover_requested = False
                 self._perform_handover()
             elif self.exploration_status == "failed":

@@ -517,6 +517,7 @@ class _RosMapScreenState extends State<RosMapScreen> {
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(
             onPressed: () {
+              data.resetForRemap();
               data.sendOrchestratorCommand('remap');
               if (WslService.isEnabled) {
                 final rvizSt = WslService.instance.state('rviz').value;

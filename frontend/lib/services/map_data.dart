@@ -162,6 +162,21 @@ class MapData extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Clears stale map/status immediately when starting a fresh SLAM remap.
+  void resetForRemap() {
+    info = null;
+    image = null;
+    cells = const [];
+    mapReceived = null;
+    planned = const [];
+    smoothed = const [];
+    goal = null;
+    explorationStatus = 'starting';
+    orchestratorState = 'mapping';
+    localizationReady = false;
+    notifyListeners();
+  }
+
   /// /map is transient-local (sent once). Re-subscribing makes rosbridge
   /// deliver it again, e.g. after map_server was restarted.
   void reloadMap() {

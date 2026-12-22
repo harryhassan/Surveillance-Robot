@@ -13,7 +13,7 @@ from typing import List, Optional, Set, Tuple
 
 import numpy as np
 import rclpy
-from geometry_msgs.msg import PoseStamped
+from geometry_msgs.msg import PoseStamped, Twist
 from nav_msgs.msg import OccupancyGrid
 from rclpy.node import Node
 from std_msgs.msg import Bool, String
@@ -38,7 +38,7 @@ def find_frontier_candidates(
     robot_xy: Tuple[float, float],
     min_cluster_size: int = 5,
     blacklist: Optional[Set[Tuple[int, int]]] = None,
-    blacklist_radius_cells: int = 4,
+    blacklist_radius_cells: int = 6,
 ) -> List[FrontierCandidate]:
     """Detect free cells adjacent to unknown (-1), cluster them, and return safe reachable targets."""
     h, w = occ.shape
@@ -83,30 +83,49 @@ def find_frontier_candidates(
 
         mean_r = sum(p[0] for p in cluster) / len(cluster)
         mean_c = sum(p[1] for p in cluster) / len(cluster)
-        # Pick medoid cell on the frontier cluster so ring-shaped frontiers don't collapse to robot center
-        med_r, med_c = min(cluster, key=lambda p: (p[0] - mean_r) ** 2 + (p[1] - mean_c) ** 2)
+        rr, cc = grid_map.world_to_grid(rx, ry)
 
-        # Snap medoid to a safe inflated-free cell
-        target_rc: Optional[Tuple[int, int]] = None
-        if grid_map.is_free(med_r, med_c):
-            target_rc = (med_r, med_c)
-        else:
-            target_rc = grid_map.nearest_free_cell(med_r, med_c, max_radius_cells=15)
-        if target_rc is None:
-            continue
+        # Sample multiple representative points so ring-shaped corner scans
+        # never collapse to a single medoid inside the robot's minimum radius.
+        med_cell = min(cluster, key=lambda p: (p[0] - mean_r) ** 2 + (p[1] - mean_c) ** 2)
+        far_cell = max(cluster, key=lambda p: (p[0] - rr) ** 2 + (p[1] - cc) ** 2)
+        sample_cells: List[Tuple[int, int]] = [med_cell, far_cell]
+        if len(cluster) >= 12:
+            quad_best: dict[int, Tuple[int, Tuple[int, int]]] = {}
+            for p in cluster:
+                ang = math.atan2(p[0] - rr, p[1] - cc)
+                q_idx = int(((ang + math.pi) / (0.5 * math.pi))) % 4
+                d2 = (p[0] - rr) ** 2 + (p[1] - cc) ** 2
+                if q_idx not in quad_best or d2 > quad_best[q_idx][0]:
+                    quad_best[q_idx] = (d2, p)
+            sample_cells.extend(item[1] for item in quad_best.values())
 
-        tr, tc = target_rc
-        if any(abs(tr - br) <= blacklist_radius_cells and abs(tc - bc) <= blacklist_radius_cells for br, bc in bl):
-            continue
-
-        wx, wy = grid_map.grid_to_world(tr, tc)
-        dist = math.hypot(wx - rx, wy - ry)
-        if dist < 0.35:
-            continue
-
-        # Favor larger frontiers that are reasonably close
-        score = len(cluster) / (1.0 + 0.6 * dist)
-        candidates.append(FrontierCandidate(wx=wx, wy=wy, size=len(cluster), score=score))
+        seen_samples: Set[Tuple[int, int]] = set()
+        cluster_targets: List[Tuple[float, float]] = []
+        for sr_p, sc_p in sample_cells:
+            if (sr_p, sc_p) in seen_samples:
+                continue
+            seen_samples.add((sr_p, sc_p))
+            target_rc: Optional[Tuple[int, int]] = (
+                (sr_p, sc_p)
+                if grid_map.is_free(sr_p, sc_p)
+                else grid_map.nearest_free_cell(sr_p, sc_p, max_radius_cells=15)
+            )
+            if target_rc is None:
+                continue
+            tr, tc = target_rc
+            if any(abs(tr - br) <= blacklist_radius_cells and abs(tc - bc) <= blacklist_radius_cells for br, bc in bl):
+                continue
+            wx, wy = grid_map.grid_to_world(tr, tc)
+            dist = math.hypot(wx - rx, wy - ry)
+            if dist < 0.35:
+                continue
+            if any(math.hypot(wx - ux, wy - uy) < 0.40 for ux, uy in cluster_targets):
+                continue
+            cluster_targets.append((wx, wy))
+            # Favor larger frontiers that are reasonably close
+            score = len(cluster) / (1.0 + 0.6 * dist)
+            candidates.append(FrontierCandidate(wx=wx, wy=wy, size=len(cluster), score=score))
 
     candidates.sort(key=lambda c: c.score, reverse=True)
     return candidates
@@ -124,7 +143,9 @@ class FrontierExplorerNode(Node):
         self.declare_parameter("goal_timeout_sec", 40.0)
         self.declare_parameter("stall_timeout_sec", 8.0)
         self.declare_parameter("stall_min_move_m", 0.15)
-        self.declare_parameter("settle_empty_ticks", 2)
+        self.declare_parameter("settle_empty_ticks", 8)
+        self.declare_parameter("min_explore_sec", 12.0)
+        self.declare_parameter("min_mapped_free_cells", 2500)
         self.declare_parameter("auto_start", True)
         self.declare_parameter("save_on_complete", True)
         self.declare_parameter("output_map_prefix", "~/maps/auto_map")
@@ -137,6 +158,8 @@ class FrontierExplorerNode(Node):
         self.stall_timeout_sec = float(self.get_parameter("stall_timeout_sec").value)
         self.stall_min_move_m = float(self.get_parameter("stall_min_move_m").value)
         self.settle_empty_ticks = int(self.get_parameter("settle_empty_ticks").value)
+        self.min_explore_sec = float(self.get_parameter("min_explore_sec").value)
+        self.min_mapped_free_cells = int(self.get_parameter("min_mapped_free_cells").value)
         self.save_on_complete = bool(self.get_parameter("save_on_complete").value)
         self.output_map_prefix = str(Path(str(self.get_parameter("output_map_prefix").value)).expanduser())
 
@@ -150,6 +173,8 @@ class FrontierExplorerNode(Node):
         self._empty_ticks: int = 0
         self.blacklist: Set[Tuple[int, int]] = set()
         self.saved_ok: bool = False
+        self._started_mono: float = time.monotonic()
+        self._blacklist_cleared_once: bool = False
 
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -157,6 +182,7 @@ class FrontierExplorerNode(Node):
         latched = transient_local_qos(depth=1)
         self.goal_pub = self.create_publisher(PoseStamped, "/goal_pose", 10)
         self.stop_pub = self.create_publisher(Bool, "/stop_robot", 10)
+        self.cmd_pub = self.create_publisher(Twist, "/cmd_vel", 10)
         self.status_pub = self.create_publisher(String, "/exploration_status", latched)
 
         self.create_subscription(OccupancyGrid, "/map", self._map_cb, latched)
@@ -336,6 +362,21 @@ class FrontierExplorerNode(Node):
             blacklist=self.blacklist,
         )
         if not candidates:
+            if self.blacklist and not self._blacklist_cleared_once:
+                self.get_logger().info("No unblacklisted frontiers left; clearing blacklist once to retry.")
+                self.blacklist.clear()
+                self._blacklist_cleared_once = True
+                self._empty_ticks = 0
+                return
+            free_cells = int(np.count_nonzero(self.occ == 0))
+            elapsed = time.monotonic() - self._started_mono
+            if (free_cells < self.min_mapped_free_cells or elapsed < self.min_explore_sec) and elapsed < 25.0:
+                kick = Twist()
+                kick.linear.x = 0.05
+                kick.angular.z = 0.65
+                self.cmd_pub.publish(kick)
+                self._empty_ticks = 0
+                return
             self._empty_ticks += 1
             if self._empty_ticks < self.settle_empty_ticks:
                 return
