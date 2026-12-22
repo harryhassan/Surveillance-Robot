@@ -21,9 +21,16 @@ class _RosLauncherScreenState extends State<RosLauncherScreen> {
   void initState() {
     super.initState();
     wsl.refreshExternal();
+    if (WslService.isRemote) {
+      wsl.connectRemoteStatusStream();
+      wsl.fetchRemoteLogs(_selected);
+    }
   }
 
-  void _select(String key) => setState(() => _selected = key);
+  void _select(String key) {
+    setState(() => _selected = key);
+    if (WslService.isRemote) wsl.fetchRemoteLogs(key);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -99,14 +106,18 @@ class _RosLauncherScreenState extends State<RosLauncherScreen> {
             ),
             IconButton(
               tooltip: 'Refresh (detect processes started outside the app)',
-              onPressed: wsl.refreshExternal,
+              onPressed: () {
+                wsl.refreshExternal();
+                if (WslService.isRemote) wsl.fetchRemoteLogs(_selected);
+              },
               icon: const Icon(Icons.refresh),
             ),
-            IconButton(
-              tooltip: 'Reset generated scripts',
-              onPressed: wsl.resetScripts,
-              icon: const Icon(Icons.restart_alt),
-            ),
+            if (WslService.isLocal)
+              IconButton(
+                tooltip: 'Reset generated scripts',
+                onPressed: wsl.resetScripts,
+                icon: const Icon(Icons.restart_alt),
+              ),
           ]),
         ),
       ),

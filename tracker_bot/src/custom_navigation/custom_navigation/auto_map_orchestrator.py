@@ -67,9 +67,12 @@ class AutoMapOrchestratorNode(Node):
         self.declare_parameter("output_map_prefix", "~/maps/auto_map")
         self.declare_parameter("auto_explore_first_run", True)
         self.declare_parameter("controller_mode", "hybrid")
-        self.declare_parameter("initial_x", 6.2)
-        self.declare_parameter("initial_y", 6.0)
-        self.declare_parameter("initial_yaw", 0.0)
+        self.declare_parameter("initial_x", 6.5)
+        self.declare_parameter("initial_y", 6.2)
+        self.declare_parameter("initial_yaw", -2.356)
+        self.declare_parameter("pil", False)
+        self.declare_parameter("pil_transport", "ws")
+        self.declare_parameter("pil_ws_url", "")
 
         self.mapping_mode = str(self.get_parameter("mapping_mode").value)
         self.existing_map_yaml = str(Path(str(self.get_parameter("existing_map_yaml").value)).expanduser())
@@ -79,6 +82,9 @@ class AutoMapOrchestratorNode(Node):
         self.initial_x = float(self.get_parameter("initial_x").value)
         self.initial_y = float(self.get_parameter("initial_y").value)
         self.initial_yaw = float(self.get_parameter("initial_yaw").value)
+        self.pil = bool(self.get_parameter("pil").value)
+        self.pil_transport = str(self.get_parameter("pil_transport").value)
+        self.pil_ws_url = str(self.get_parameter("pil_ws_url").value)
 
         self.slam_proc: Optional[subprocess.Popen] = None
         self.nav_proc: Optional[subprocess.Popen] = None
@@ -179,8 +185,8 @@ class AutoMapOrchestratorNode(Node):
             "nav_mode:=slam",
             "explore:=true",
             "approach_standoff_m:=0.0",
-            "v_max:=0.44",
-            "w_max:=1.8",
+            "v_max:=0.55",
+            "w_max:=2.0",
             "goal_tolerance:=0.32",
             "slow_down_dist:=0.30",
             "rotate_in_place_thresh:=1.25",
@@ -209,6 +215,9 @@ class AutoMapOrchestratorNode(Node):
             f"initial_x:={ix}",
             f"initial_y:={iy}",
             f"initial_yaw:={iyaw}",
+            f"pil:={'true' if self.pil else 'false'}",
+            f"pil_transport:={self.pil_transport}",
+            f"pil_ws_url:={self.pil_ws_url}",
         ], log_path="/tmp/orch_nav.log")
 
     def _perform_handover(self) -> None:

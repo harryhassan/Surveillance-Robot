@@ -1,12 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:http/http.dart' as http;
+import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/app_config.dart';
 import '../config/ros_processes.dart';
 import 'app_state.dart';
+import 'wsl_platform.dart';
 
 enum ProcState { stopped, starting, running, stopping, failed, external }
 
@@ -46,12 +47,12 @@ class WslService {
   String get _dir => '\$HOME/$scriptDirName';
 
   /// True on Windows desktop where WSL processes run locally.
-  static bool get isLocal => !kIsWeb && Platform.isWindows;
+  static bool get isLocal => !kIsWeb && isWindowsPlatform;
 
-  /// True on mobile/non-Windows clients controlling the laptop via remote_control_server.
-  static bool get isRemote => !kIsWeb && !Platform.isWindows;
+  /// True on Web / mobile / non-Windows clients controlling the laptop via remote_control_server.
+  static bool get isRemote => kIsWeb || !isWindowsPlatform;
 
-  /// Launcher works locally on Windows (wsl.exe) and remotely on Android/mobile (HTTP bridge).
+  /// Launcher works locally on Windows (wsl.exe) and remotely on Android/Web (HTTP + WS bridge).
   static bool get isSupported => isLocal || isRemote;
 
   /// Tests: show the launcher UI but never run wsl.exe.
@@ -67,8 +68,12 @@ class WslService {
   final Map<String, ValueNotifier<ProcState>> _states = {};
   ValueNotifier<ProcState> state(String key) =>
       _states.putIfAbsent(key, () => ValueNotifier(ProcState.stopped));
-  final Map<String, Process> _procs = {};
+  final Map<String, LocalWslProcess> _procs = {};
   final Map<String, int?> exitCodes = {};
+  WebSocketChannel? _statusWs;
+  StreamSubscription<dynamic>? _statusWsSub;
+  Timer? _statusWsRetry;
+  String? _statusWsUrl;
 
   final ValueNotifier<bool> startAllRunning = ValueNotifier(false);
   bool _cancelStartAll = false;
@@ -179,18 +184,8 @@ exit 0
   }
 
   /// Runs a bash script (given as text) in WSL; returns exit code + output.
-  Future<({int code, String out})> _runBash(String script) async {
-    final p = await Process.start('wsl', ['-d', distro, '-e', 'bash', '-s'],
-        environment: {'WSL_UTF8': '1'});
-    p.stdin.write(script);
-    await p.stdin.close();
-    final out = StringBuffer();
-    await Future.wait([
-      p.stdout.map(_stripNul).transform(utf8.decoder).forEach(out.write),
-      p.stderr.map(_stripNul).transform(utf8.decoder).forEach(out.write),
-    ]);
-    return (code: await p.exitCode, out: out.toString());
-  }
+  Future<({int code, String out})> _runBash(String script) =>
+      runWslBash(distro, script, _stripNul);
 
   Future<bool> _ensureScripts(String logKey) async {
     if (!_scriptsDirty) return true;
@@ -264,13 +259,7 @@ exit 0
         st.value = ProcState.failed;
         return;
       }
-      final p = await Process.start(
-        'wsl',
-        // bash -c only to expand $HOME on the Linux side; exec keeps it
-        // out of the process tree.
-        ['-d', distro, '-e', 'bash', '-c', 'exec setsid -w bash "$_dir/$key.sh"'],
-        environment: {'WSL_UTF8': '1'},
-      );
+      final p = await startWslProcess(distro, '$_dir/$key.sh');
       _procs[key] = p;
       void onLine(String line) {
         if (st.value == ProcState.starting) st.value = ProcState.running;
@@ -539,6 +528,24 @@ exit 0
     }
   }
 
+  void _applyRemoteStatusBody(Map<String, dynamic> body) {
+    final states = body['states'];
+    if (states is Map) {
+      states.forEach((k, v) {
+        final key = '$k';
+        if (!_states.containsKey(key)) return;
+        final st = _states[key]!;
+        final running = v == true;
+        if (running && st.value != ProcState.running) {
+          st.value = ProcState.running;
+        } else if (!running &&
+            (st.value == ProcState.running || st.value == ProcState.external)) {
+          st.value = ProcState.stopped;
+        }
+      });
+    }
+  }
+
   Future<void> _remoteRefresh() async {
     try {
       final r = await http
@@ -546,23 +553,81 @@ exit 0
           .timeout(const Duration(seconds: 4));
       if (r.statusCode != 200) return;
       final body = jsonDecode(r.body) as Map<String, dynamic>;
-      final states = body['states'];
-      if (states is Map) {
-        states.forEach((k, v) {
-          final key = '$k';
-          if (!_states.containsKey(key)) return;
-          final st = _states[key]!;
-          final running = v == true;
-          if (running && st.value != ProcState.running) {
-            st.value = ProcState.running;
-          } else if (!running &&
-              (st.value == ProcState.running || st.value == ProcState.external)) {
-            st.value = ProcState.stopped;
-          }
-        });
-      }
+      _applyRemoteStatusBody(body);
     } catch (_) {
       // Remote bridge unreachable; leave states unchanged.
+    }
+  }
+
+  /// Connects a live WebSocket to `/ws/status` on port 5055 so Web & Android
+  /// dashboards receive live process state updates in parallel with Desktop.
+  void connectRemoteStatusStream() {
+    if (debugNoProcesses || !isRemote) return;
+    final base = Uri.tryParse(AppConfig.instance.remoteBridgeUrl);
+    if (base == null || base.host.isEmpty) return;
+    final wsScheme = base.scheme == 'https' ? 'wss' : 'ws';
+    final wsUri = Uri(
+      scheme: wsScheme,
+      host: base.host,
+      port: base.hasPort ? base.port : (wsScheme == 'wss' ? 443 : 5055),
+      path: '/ws/status',
+    ).toString();
+    if (_statusWsUrl == wsUri && _statusWs != null) return;
+    _statusWsUrl = wsUri;
+    _statusWsRetry?.cancel();
+    _statusWsSub?.cancel();
+    _statusWs?.sink.close();
+    _statusWs = null;
+    try {
+      final channel = WebSocketChannel.connect(Uri.parse(wsUri));
+      _statusWs = channel;
+      _statusWsSub = channel.stream.listen(
+        (raw) {
+          try {
+            final body = jsonDecode(raw as String);
+            if (body is Map<String, dynamic>) _applyRemoteStatusBody(body);
+          } catch (_) {}
+        },
+        onDone: _scheduleRemoteStatusReconnect,
+        onError: (_) => _scheduleRemoteStatusReconnect(),
+      );
+    } catch (_) {
+      _scheduleRemoteStatusReconnect();
+    }
+  }
+
+  void _scheduleRemoteStatusReconnect() {
+    _statusWsSub?.cancel();
+    _statusWsSub = null;
+    _statusWs?.sink.close();
+    _statusWs = null;
+    _statusWsRetry?.cancel();
+    if (isRemote && !debugNoProcesses) {
+      _statusWsRetry = Timer(
+        const Duration(seconds: 4),
+        connectRemoteStatusStream,
+      );
+    }
+  }
+
+  /// Fetches recent log lines for [key] from the laptop bridge (port 5055).
+  Future<void> fetchRemoteLogs(String key, {int tail = 120}) async {
+    if (debugNoProcesses || !isRemote) return;
+    try {
+      final r = await http
+          .get(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/logs/$key?tail=$tail'))
+          .timeout(const Duration(seconds: 5));
+      if (r.statusCode != 200) return;
+      final body = jsonDecode(r.body) as Map<String, dynamic>;
+      final lines = body['lines'];
+      if (lines is List) {
+        AppState.instance.clearLog(key);
+        for (final line in lines) {
+          _log(key, '$line');
+        }
+      }
+    } catch (_) {
+      // Remote bridge unreachable; leave existing log lines unchanged.
     }
   }
 
@@ -573,7 +638,7 @@ exit 0
       _launcher(key, 'Not running; input ignored.');
       return;
     }
-    p.stdin.writeln(text);
+    p.writeln(text);
     _log(key, '> $text');
   }
 

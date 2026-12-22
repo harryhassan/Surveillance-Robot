@@ -17,7 +17,9 @@ corner_camera:
   ground_point: "bottom_center"
 
 goal_pose:
-  staying_dwell_sec: 5.0
-  goal_cooldown_sec: 15.0
+  staying_dwell_sec: 1.5
+  goal_cooldown_sec: 2.0
+  follow_any_activity: true
+  retarget_dist_m: 0.75
   world_to_map: [0.0, 0.0, 0.0]
 

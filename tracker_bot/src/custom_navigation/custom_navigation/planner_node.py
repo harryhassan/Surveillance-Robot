@@ -22,6 +22,7 @@ from custom_navigation.pil_uart_client import (
     PilUartClient,
     occupancy_grid_to_map_files,
 )
+from custom_navigation.pil_ws_client import PilWsClient
 from custom_navigation.pruner import WaypointPruner, has_line_of_sight
 from custom_navigation.ros_utils import (
     lookup_robot_pose,
@@ -97,8 +98,10 @@ class IAStarPlannerNode(Node):
         self.declare_parameter("replan_deviation_m", 0.45)
         self.declare_parameter("require_localized", True)
 
-        # Processor-in-the-Loop (Raspberry Pi 3 over UART) parameters
+        # Processor-in-the-Loop (Raspberry Pi 3 over WebSocket or UART) parameters
         self.declare_parameter("pil_enabled", True)
+        self.declare_parameter("pil_transport", "ws")
+        self.declare_parameter("pil_ws_url", "")
         self.declare_parameter("uart_port", "/dev/ttyUSB0")
         self.declare_parameter("uart_baud", 115200)
         self.declare_parameter("pil_timeout_sec", 60.0)
@@ -109,7 +112,7 @@ class IAStarPlannerNode(Node):
         self.declare_parameter("pil_safety_margin_m", 0.03)
         self.declare_parameter("pil_cache_map", True)
         self.declare_parameter("pil_publish_smoothed", True)
-        self.declare_parameter("pil_fallback_to_local", False)
+        self.declare_parameter("pil_fallback_to_local", True)
         self.declare_parameter("pil_auto_replan", False)
         self.declare_parameter("pil_goal_dedup_m", 0.35)
         self.declare_parameter("pil_min_replan_sec", 15.0)
@@ -126,6 +129,8 @@ class IAStarPlannerNode(Node):
         self.require_localized = bool(self.get_parameter("require_localized").value)
 
         self.pil_enabled = bool(self.get_parameter("pil_enabled").value)
+        self.pil_transport = str(self.get_parameter("pil_transport").value).strip().lower()
+        self.pil_ws_url = str(self.get_parameter("pil_ws_url").value).strip()
         self.pil_heuristic = str(self.get_parameter("pil_heuristic").value)
         self.pil_smoother = str(self.get_parameter("pil_smoother").value)
         self.pil_robot_radius_m = float(self.get_parameter("pil_robot_radius_m").value)
@@ -139,15 +144,28 @@ class IAStarPlannerNode(Node):
         if self.pil_enabled:
             self.inflation_radius_m = self.pil_robot_radius_m + self.pil_safety_margin_m
 
-        self.pil_client: Optional[PilUartClient] = None
+        self.pil_client: Optional[PilUartClient | PilWsClient] = None
         if self.pil_enabled:
-            self.pil_client = PilUartClient(
-                port=str(self.get_parameter("uart_port").value),
-                baud=int(self.get_parameter("uart_baud").value),
-                output_dir=str(self.get_parameter("pil_output_dir").value),
-                timeout_sec=float(self.get_parameter("pil_timeout_sec").value),
-                cache_map=bool(self.get_parameter("pil_cache_map").value),
-            )
+            if self.pil_transport == "ws" and self.pil_ws_url:
+                self.pil_client = PilWsClient(
+                    ws_url=self.pil_ws_url,
+                    output_dir=str(self.get_parameter("pil_output_dir").value),
+                    timeout_sec=float(self.get_parameter("pil_timeout_sec").value),
+                    cache_map=bool(self.get_parameter("pil_cache_map").value),
+                )
+            elif self.pil_transport == "ws" and not self.pil_ws_url:
+                self.get_logger().warn(
+                    "[PIL] pil_transport='ws' but pil_ws_url is empty; falling back to local A*."
+                )
+                self.pil_enabled = False
+            else:
+                self.pil_client = PilUartClient(
+                    port=str(self.get_parameter("uart_port").value),
+                    baud=int(self.get_parameter("uart_baud").value),
+                    output_dir=str(self.get_parameter("pil_output_dir").value),
+                    timeout_sec=float(self.get_parameter("pil_timeout_sec").value),
+                    cache_map=bool(self.get_parameter("pil_cache_map").value),
+                )
 
         self.planner = AStarPlanner(
             clearance_weight=float(self.get_parameter("clearance_weight").value),
@@ -186,11 +204,12 @@ class IAStarPlannerNode(Node):
         if self.replan_interval_sec > 0.0:
             self.create_timer(self.replan_interval_sec, self._replan_timer_cb)
 
-        mode_str = (
-            f"PIL UART ({self.pil_client.port}@{self.pil_client.baud})"
-            if self.pil_enabled and self.pil_client is not None
-            else "local A*"
-        )
+        if isinstance(self.pil_client, PilWsClient):
+            mode_str = f"PIL WebSocket ({self.pil_client.ws_url})"
+        elif self.pil_enabled and self.pil_client is not None:
+            mode_str = f"PIL UART ({self.pil_client.port}@{self.pil_client.baud})"
+        else:
+            mode_str = "local A*"
         self.get_logger().info(
             f"IAStarPlannerNode ready [mode={mode_str}, standoff={self.approach_standoff_m:.2f}m, "
             f"replan={self.replan_interval_sec:.1f}s]"
@@ -352,11 +371,14 @@ class IAStarPlannerNode(Node):
         map_files: Tuple[bytes, bytes],
     ) -> None:
         assert self.pil_client is not None
+        is_ws = isinstance(self.pil_client, PilWsClient)
+        transport_label = "WebSocket" if is_ws else "UART"
         try:
             self.get_logger().info(
-                f"[PIL] Sending ({sx:.2f},{sy:.2f})->({tx:.2f},{ty:.2f}) [human ({gx:.2f},{gy:.2f})] to Pi 3 over UART..."
+                f"[PIL] Sending ({sx:.2f},{sy:.2f})->({tx:.2f},{ty:.2f}) [human ({gx:.2f},{gy:.2f})] to Pi 3 over {transport_label}..."
             )
-            result = self.pil_client.plan_over_uart(
+            plan_fn = self.pil_client.plan_over_ws if is_ws else self.pil_client.plan_over_uart
+            result = plan_fn(
                 map_files[0],
                 map_files[1],
                 (sx, sy),

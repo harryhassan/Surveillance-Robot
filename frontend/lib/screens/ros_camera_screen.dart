@@ -1,7 +1,7 @@
-import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../config/topics.dart';
+import '../utils/snapshot_saver.dart';
 import '../widgets/ros_image_view.dart';
 import '../widgets/start_process_hint.dart';
 
@@ -65,14 +65,8 @@ class _RosCameraScreenState extends State<RosCameraScreen> {
 
   final Map<String, Uint8List> _lastFrame = {};
 
-  /// Snapshots go to %USERPROFILE%\Pictures\SurveillanceSnapshots.
-  static Directory snapshotDir() {
-    final home = Platform.environment['USERPROFILE'] ??
-        Platform.environment['HOME'] ??
-        '.';
-    return Directory('$home${Platform.pathSeparator}Pictures'
-        '${Platform.pathSeparator}SurveillanceSnapshots');
-  }
+  /// Snapshots go to %USERPROFILE%\Pictures\SurveillanceSnapshots (desktop only).
+  static String snapshotDirPath() => snapshotDirectoryPath();
 
   static String snapshotName(String sourceId, DateTime t) {
     String two(int n) => n.toString().padLeft(2, '0');
@@ -86,16 +80,12 @@ class _RosCameraScreenState extends State<RosCameraScreen> {
         _layout == CameraLayout.split ? CameraSource.all : [_source];
     final saved = <String>[];
     try {
-      final dir = snapshotDir();
-      await dir.create(recursive: true);
       final now = DateTime.now();
       for (final s in sources) {
         final bytes = _lastFrame[s.id];
         if (bytes == null) continue;
-        final f = File('${dir.path}${Platform.pathSeparator}'
-            '${snapshotName(s.id, now)}');
-        await f.writeAsBytes(bytes);
-        saved.add(f.path);
+        final path = await saveSnapshotBytes(snapshotName(s.id, now), bytes);
+        saved.add(path);
       }
     } catch (e) {
       messenger.showSnackBar(SnackBar(content: Text('Snapshot failed: $e')));
@@ -104,7 +94,7 @@ class _RosCameraScreenState extends State<RosCameraScreen> {
     messenger.showSnackBar(SnackBar(
       content: Text(saved.isEmpty
           ? 'No frame to save yet.'
-          : 'Saved ${saved.length == 1 ? saved.single : '${saved.length} snapshots to ${snapshotDir().path}'}'),
+          : 'Saved ${saved.length == 1 ? saved.single : '${saved.length} snapshots to ${snapshotDirPath()}'}'),
     ));
   }
 

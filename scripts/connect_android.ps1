@@ -50,9 +50,10 @@ $lanIps = Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue |
 Write-Host "`nWi-Fi / Same-Network Connection:" -ForegroundColor Cyan
 if ($lanIps) {
     foreach ($ip in $lanIps) {
-        Write-Host "  $($ip.InterfaceAlias): $($ip.IPAddress)"
+        Write-Host "  $($ip.InterfaceAlias): $($ip.IPAddress)  (Web Dashboard: http://$($ip.IPAddress):5055/)"
     }
     Write-Host "In the Android app: Settings -> Laptop IP -> 'Connect Wi-Fi'." -ForegroundColor Green
+    Write-Host "In Brave / any browser on Wi-Fi: open http://<laptop-ip>:5055/" -ForegroundColor Green
 } else {
     Write-Host "  No active LAN IPv4 address found (check Wi-Fi connection)."
 }

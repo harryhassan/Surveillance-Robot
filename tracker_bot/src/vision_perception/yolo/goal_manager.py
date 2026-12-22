@@ -110,14 +110,19 @@ class GoalPoseManager:
         staying_dwell_sec: float = 5.0,
         goal_cooldown_sec: float = 15.0,
         world_to_map: Sequence[float] = (0.0, 0.0, 0.0),
+        follow_any_activity: bool = False,
+        retarget_dist_m: float = 0.75,
     ):
         self.staying_dwell_sec = float(staying_dwell_sec)
         self.goal_cooldown_sec = float(goal_cooldown_sec)
         self.world_to_map = list(world_to_map)
+        self.follow_any_activity = bool(follow_any_activity)
+        self.retarget_dist_m = float(retarget_dist_m)
 
         # track_id -> {"start_time": float, "positions": List[(x,y)], "fired": bool}
         self.episodes = {}
         self.last_goal_time: float = -1e9
+        self.last_goal_pos: Optional[Tuple[float, float]] = None
 
     def update_track(
         self,
@@ -127,6 +132,17 @@ class GoalPoseManager:
         sim_time: float,
     ) -> Optional[Tuple[float, float]]:
         """Update track state. Returns candidate (map_x, map_y) if goal should fire, else None."""
+        if self.follow_any_activity and activity in ("Walking", "Running", "Staying"):
+            if (sim_time - self.last_goal_time) >= self.goal_cooldown_sec:
+                map_x, map_y = transform_world_to_map(
+                    world_pos[0], world_pos[1], self.world_to_map
+                )
+                if self.last_goal_pos is None or math.hypot(
+                    map_x - self.last_goal_pos[0], map_y - self.last_goal_pos[1]
+                ) >= self.retarget_dist_m:
+                    return map_x, map_y
+            return None
+
         if activity == "Staying":
             if track_id not in self.episodes:
                 self.episodes[track_id] = {
@@ -160,11 +176,18 @@ class GoalPoseManager:
 
         return None
 
-    def mark_fired(self, track_id: int, sim_time: float):
+    def mark_fired(
+        self,
+        track_id: int,
+        sim_time: float,
+        goal_pos: Optional[Tuple[float, float]] = None,
+    ):
         """Mark goal as published for current episode of track_id."""
         if track_id in self.episodes:
             self.episodes[track_id]["fired"] = True
         self.last_goal_time = sim_time
+        if goal_pos is not None:
+            self.last_goal_pos = (float(goal_pos[0]), float(goal_pos[1]))
 
     def cleanup(self, active_track_ids: Set[int]):
         """Drop episodes for tracks no longer active."""

@@ -7,6 +7,9 @@ app so both desktop and mobile dashboards stay synchronized in parallel.
 
 from __future__ import annotations
 
+import asyncio
+import json
+import os
 import pathlib
 import re
 import subprocess
@@ -14,13 +17,24 @@ import threading
 import time
 from typing import Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 LAUNCHER_DIR = pathlib.Path.home() / "ros2_launcher"
 MAPS_DIR = pathlib.Path.home() / "maps"
 KEY_RE = re.compile(r"^[a-z0-9_]+$")
+
+WEB_DIR_CANDIDATES = [
+    pathlib.Path(p)
+    for p in [
+        os.environ.get("SURVEILLANCE_WEB_DIR", ""),
+        str(LAUNCHER_DIR / "web"),
+        "/mnt/c/Users/harry/Desktop/IOT Project/Surveillance-Robot/frontend/build/web",
+    ]
+    if p
+]
 
 START_ALL_ORDER = ["rosbridge", "gazebo", "auto_map", "yolo", "db_api", "ai_api"]
 START_ALL_WAIT = {
@@ -76,7 +90,10 @@ def _current_map_yaml() -> Optional[str]:
     if not auto_sh.is_file():
         return None
     txt = auto_sh.read_text(encoding="utf-8", errors="ignore")
-    m = re.search(r'existing_map_yaml:="?([^"\s]+)"?', txt)
+    m = re.search(r'^exec\s+.*existing_map_yaml:="?([^"\\\s]+)"?', txt, flags=re.MULTILINE)
+    if m:
+        return m.group(1)
+    m = re.search(r'existing_map_yaml:=\\?"([^"\\\s]+)', txt)
     return m.group(1) if m else None
 
 
@@ -293,3 +310,31 @@ def switch_map(req: SwitchMapRequest) -> Dict[str, object]:
 
     threading.Thread(target=_runner, daemon=True).start()
     return {"ok": True, "world_changed": world_changed, "map_yaml": map_yaml}
+
+
+@app.websocket("/ws/status")
+async def ws_status(ws: WebSocket) -> None:
+    await ws.accept()
+    last_payload = ""
+    try:
+        while True:
+            payload = json.dumps({
+                "states": await asyncio.to_thread(_read_status),
+                "map_yaml": await asyncio.to_thread(_current_map_yaml),
+                "gazebo_launch": await asyncio.to_thread(_current_gazebo_launch),
+            })
+            if payload != last_payload:
+                await ws.send_text(payload)
+                last_payload = payload
+            await asyncio.sleep(2.0)
+    except WebSocketDisconnect:
+        pass
+    except Exception:
+        pass
+
+
+# Mount built Flutter Web Dashboard last so API & WebSocket routes take priority.
+for _web_dir in WEB_DIR_CANDIDATES:
+    if (_web_dir / "index.html").is_file():
+        app.mount("/", StaticFiles(directory=str(_web_dir), html=True), name="web")
+        break

@@ -151,7 +151,10 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
           '-p mapping_mode:="${c.mappingMode}" '
           '-p existing_map_yaml:="$map" '
           '-p output_map_prefix:="$outputPrefix" '
-          '-p auto_explore_first_run:=${c.autoExploreFirstRun}',
+          '-p auto_explore_first_run:=${c.autoExploreFirstRun} '
+          '-p pil:=${c.pilEnabled} '
+          '-p pil_transport:=ws '
+          '-p pil_ws_url:="${c.pilWsUrl}"',
       killPattern: 'auto_map_manager|auto_map_orchestrator|localization_launch|nav2_amcl/amcl|nav2_map_server/map_server|lifecycle_manager_localization|slam_toolbox|custom_nav\\.launch|bringup_gate_node|planner_node|smoother_node|tb3_mpc_controller|frontier_explorer_node',
       requiresPackage: 'custom_navigation',
       missingHint: 'built with AMCL and automatic mapping support',
@@ -214,8 +217,8 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
     ),
     const RosProcessDef(
       key: 'remote_bridge',
-      label: 'Mobile Remote Bridge',
-      description: 'Parallel Android app launcher & map sync API (port 5055)',
+      label: 'Web & Mobile Bridge',
+      description: 'Hosts parallel Web Dashboard + Android API/WS (port 5055)',
       command: '"\$HOME/ai_env/bin/uvicorn" --app-dir "{launcher_dir}" '
           'remote_control_server:app --host 0.0.0.0 --port 5055',
       killPattern: 'uvicorn --app-dir .*remote_control_server:app',

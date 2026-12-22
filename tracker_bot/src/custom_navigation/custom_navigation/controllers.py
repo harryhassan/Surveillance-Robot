@@ -162,8 +162,8 @@ class SmartPathControllerCore:
             self._aligning = False
 
         if self._aligning:
-            align_w_cap = min(self.w_max, 0.75)
-            w = max(-align_w_cap, min(align_w_cap, 0.9 * heading_err))
+            align_w_cap = min(self.w_max, 1.4)
+            w = max(-align_w_cap, min(align_w_cap, 1.4 * heading_err))
             return 0.0, w, "following"
 
         if self.controller_mode == "mpc":

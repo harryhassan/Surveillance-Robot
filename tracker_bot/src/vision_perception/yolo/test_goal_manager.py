@@ -186,3 +186,28 @@ def test_free_space_nudge_uses_nonzero_origin_and_resolution():
     )
 
     assert result == pytest.approx((origin_x + 4.5 * resolution, target_y))
+
+
+def test_follow_any_activity_dispatches_and_retargets():
+    mgr = GoalPoseManager(
+        staying_dwell_sec=1.5,
+        goal_cooldown_sec=2.0,
+        follow_any_activity=True,
+        retarget_dist_m=0.75,
+    )
+
+    # Immediate dispatch on Walking (no 5s dwell needed)
+    goal1 = mgr.update_track(1, "Walking", (1.0, 2.0), sim_time=10.0)
+    assert goal1 == pytest.approx((1.0, 2.0))
+    mgr.mark_fired(1, sim_time=10.0, goal_pos=goal1)
+
+    # Blocked by cooldown (< 2.0s)
+    assert mgr.update_track(1, "Running", (3.0, 2.0), sim_time=11.0) is None
+
+    # After cooldown, movement smaller than retarget_dist_m does not spam goals
+    assert mgr.update_track(1, "Walking", (1.2, 2.1), sim_time=12.5) is None
+
+    # After cooldown, movement >= retarget_dist_m retargets immediately
+    goal2 = mgr.update_track(1, "Running", (2.0, 2.0), sim_time=12.5)
+    assert goal2 == pytest.approx((2.0, 2.0))
+    mgr.mark_fired(1, sim_time=12.5, goal_pos=goal2)

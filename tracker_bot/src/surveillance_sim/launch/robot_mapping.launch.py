@@ -202,6 +202,8 @@ def generate_launch_description():
             'output_map_prefix': LaunchConfiguration('output_map_prefix'),
             'approach_standoff_m': LaunchConfiguration('approach_standoff_m'),
             'pil': LaunchConfiguration('pil'),
+            'pil_transport': LaunchConfiguration('pil_transport'),
+            'pil_ws_url': LaunchConfiguration('pil_ws_url'),
             'uart_port': LaunchConfiguration('uart_port'),
             'uart_baud': LaunchConfiguration('uart_baud'),
             'pil_output_dir': LaunchConfiguration('pil_output_dir'),
@@ -314,12 +316,12 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'x_pose',
-            default_value='6.2',
+            default_value='6.5',
             description='Initial robot X position in world coordinates (meters).',
         ),
         DeclareLaunchArgument(
             'y_pose',
-            default_value='6.0',
+            default_value='6.2',
             description='Initial robot Y position in world coordinates (meters).',
         ),
         DeclareLaunchArgument(
@@ -329,7 +331,7 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'yaw',
-            default_value='0.0',
+            default_value='-2.356',
             description='Initial robot yaw orientation in radians.',
         ),
         DeclareLaunchArgument(
@@ -413,7 +415,17 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'pil',
             default_value='false',
-            description='Run path planning/smoothing on Raspberry Pi 3 over UART (PIL).',
+            description='Run path planning/smoothing on Raspberry Pi 3 over PIL (WebSocket or UART).',
+        ),
+        DeclareLaunchArgument(
+            'pil_transport',
+            default_value='ws',
+            description='PIL transport to Raspberry Pi 3: ws (WebSocket) or uart (serial).',
+        ),
+        DeclareLaunchArgument(
+            'pil_ws_url',
+            default_value='',
+            description='WebSocket URL for Raspberry Pi 3 PIL server (e.g. ws://192.168.1.50:8766).',
         ),
         DeclareLaunchArgument(
             'uart_port',

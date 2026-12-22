@@ -122,9 +122,9 @@ class BringupGateNode(Node):
         self.declare_parameter("amcl_freshness_sec", 3.0)
         self.declare_parameter("sensor_timeout_sec", 10.0)
         self.declare_parameter("auto_initial_pose", True)
-        self.declare_parameter("initial_x", 6.2)
-        self.declare_parameter("initial_y", 6.0)
-        self.declare_parameter("initial_yaw", 0.0)
+        self.declare_parameter("initial_x", 6.5)
+        self.declare_parameter("initial_y", 6.2)
+        self.declare_parameter("initial_yaw", -2.356)
 
         self.nav_mode = str(self.get_parameter("nav_mode").value)
         self.map_yaml = str(self.get_parameter("map_yaml").value)

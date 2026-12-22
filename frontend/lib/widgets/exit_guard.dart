@@ -39,7 +39,7 @@ class _ExitGuardState extends State<ExitGuard> {
   }
 
   Future<AppExitResponse> _onExitRequested() async {
-    if (!WslService.isSupported || !mounted) return AppExitResponse.exit;
+    if (!WslService.isLocal || !mounted) return AppExitResponse.exit;
     final wsl = WslService.instance;
     final running =
         wsl.processes.where((d) => _isRunning(wsl.state(d.key).value)).toList();

@@ -162,12 +162,15 @@ class YoloNode(Node):
         self.declare_parameter("tracking_dist_gate", 1.5)
         self.declare_parameter("jpeg_quality", JPEG_QUALITY)
         self.declare_parameter("publish_raw", False)  # Contract: default false
-        self.declare_parameter("max_fps", 2.0)
+        self.declare_parameter("infer_imgsz", 480)
+        self.declare_parameter("max_fps", 4.0)
 
         # Goal pose parameters (from cameras.yaml with ROS parameter overrides)
         cfg_goal = self.cameras_cfg.get("goal_pose", {})
         self.declare_parameter("staying_dwell_sec", float(cfg_goal.get("staying_dwell_sec", 5.0)))
         self.declare_parameter("goal_cooldown_sec", float(cfg_goal.get("goal_cooldown_sec", 15.0)))
+        self.declare_parameter("follow_any_activity", bool(cfg_goal.get("follow_any_activity", True)))
+        self.declare_parameter("retarget_dist_m", float(cfg_goal.get("retarget_dist_m", 0.75)))
         self.declare_parameter(
             "world_to_map", [float(v) for v in cfg_goal.get("world_to_map", [0.0, 0.0, 0.0])]
         )
@@ -188,6 +191,7 @@ class YoloNode(Node):
         self.device = str(self.get_parameter("device").value)
         self.jpeg_quality = int(self.get_parameter("jpeg_quality").value)
         self.publish_raw = bool(self.get_parameter("publish_raw").value)
+        self.infer_imgsz = max(160, int(self.get_parameter("infer_imgsz").value))
         requested_max_fps = float(self.get_parameter("max_fps").value)
         if not math.isfinite(requested_max_fps) or requested_max_fps <= 0.0:
             raise ValueError("max_fps must be a positive finite value")
@@ -209,6 +213,8 @@ class YoloNode(Node):
 
         staying_dwell_sec = float(self.get_parameter("staying_dwell_sec").value)
         goal_cooldown_sec = float(self.get_parameter("goal_cooldown_sec").value)
+        follow_any_activity = bool(self.get_parameter("follow_any_activity").value)
+        retarget_dist_m = float(self.get_parameter("retarget_dist_m").value)
         world_to_map_val = [float(v) for v in self.get_parameter("world_to_map").value]
 
         # Initialize GroundProjector
@@ -229,6 +235,8 @@ class YoloNode(Node):
             staying_dwell_sec=staying_dwell_sec,
             goal_cooldown_sec=goal_cooldown_sec,
             world_to_map=world_to_map_val,
+            follow_any_activity=follow_any_activity,
+            retarget_dist_m=retarget_dist_m,
         )
 
         # Map state and warning flag
@@ -382,7 +390,7 @@ class YoloNode(Node):
         """Run YOLO person detection on a single camera frame and project to ground."""
         results = self.model.predict(
             source=bgr,
-            imgsz=640,
+            imgsz=self.infer_imgsz,
             classes=[0],
             conf=self.conf,
             device=self.device,
@@ -697,7 +705,7 @@ class YoloNode(Node):
         goal_msg.pose.orientation.w = 1.0
 
         self.pub_goal.publish(goal_msg)
-        self.goal_mgr.mark_fired(track_id, current_time)
+        self.goal_mgr.mark_fired(track_id, current_time, goal_pos=(final_x, final_y))
         self.get_logger().info(
             f"Published /goal_pose for track {track_id} at map: ({final_x:.2f}, {final_y:.2f})"
         )

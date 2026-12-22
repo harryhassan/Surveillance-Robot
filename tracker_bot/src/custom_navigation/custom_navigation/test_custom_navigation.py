@@ -377,3 +377,83 @@ def test_pil_uart_roundtrip_with_persistent_pi_listener(tmp_path):
             os.close(slave_fd)
         except OSError:
             pass
+
+
+def test_pil_ws_roundtrip_and_map_cache(tmp_path):
+    import base64
+    import io
+    import json
+    import socket
+    import tarfile
+    import threading
+    from custom_navigation.pil_ws_client import PilWsClient
+    from custom_navigation.ws_proto import (
+        OP_CLOSE,
+        recv_message,
+        send_close,
+        send_text,
+        server_handshake,
+    )
+
+    def build_fake_archive():
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+            wp = b"x,y\n6.5,6.2\n1.0,1.0\n"
+            info = tarfile.TarInfo("output/waypoints.csv")
+            info.size = len(wp)
+            tar.addfile(info, io.BytesIO(wp))
+
+            tr = b"x,y,theta\n6.5,6.2,-2.356\n3.5,3.5,-2.356\n1.0,1.0,-2.356\n"
+            info2 = tarfile.TarInfo("output/trajectory.csv")
+            info2.size = len(tr)
+            tar.addfile(info2, io.BytesIO(tr))
+        return buf.getvalue()
+
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    port = srv.getsockname()[1]
+    srv.listen(1)
+    received_files_per_req = []
+
+    def serve():
+        conn, _ = srv.accept()
+        try:
+            server_handshake(conn)
+            archive_b64 = base64.b64encode(build_fake_archive()).decode("ascii")
+            while True:
+                op, raw = recv_message(conn, expect_masked=True, reply_masked=False)
+                if op == OP_CLOSE:
+                    send_close(conn)
+                    break
+                req = json.loads(raw.decode("utf-8"))
+                received_files_per_req.append(sorted((req.get("files") or {}).keys()))
+                send_text(conn, json.dumps({"ok": True, "archive_b64": archive_b64}))
+        finally:
+            conn.close()
+            srv.close()
+
+    t = threading.Thread(target=serve, daemon=True)
+    t.start()
+
+    client = PilWsClient(
+        ws_url=f"ws://127.0.0.1:{port}",
+        output_dir=str(tmp_path / "pil_ws_out"),
+        timeout_sec=5.0,
+        cache_map=True,
+    )
+    yaml_bytes = b"image: sim_world.pgm\nresolution: 0.05\norigin: [-8.5, -8.5, 0.0]\n"
+    pgm_bytes = b"P5\n2 2\n255\n\xfe\xfe\xfe\xfe"
+
+    res1 = client.plan_over_ws(yaml_bytes, pgm_bytes, (6.5, 6.2), (1.0, 1.0))
+    assert res1.map_sent is True
+    assert len(res1.waypoints_xy) == 2
+    assert len(res1.trajectory_xyyaw) == 3
+
+    # Second request with unchanged map must skip resending map bytes
+    res2 = client.plan_over_ws(yaml_bytes, pgm_bytes, (2.0, 2.0), (1.0, 1.0))
+    assert res2.map_sent is False
+    assert received_files_per_req == [["sim_world.pgm", "sim_world.yaml"], []]
+
+    client.close()
+    t.join(timeout=3.0)

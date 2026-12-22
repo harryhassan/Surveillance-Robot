@@ -43,10 +43,10 @@ amcl:
     always_reset_initial_pose: false
     first_map_only: false
     initial_pose:
-      x: 6.2
-      y: 6.0
+      x: 6.5
+      y: 6.2
       z: 0.0
-      yaw: 0.0
+      yaw: -2.356
 
 map_server:
   ros__parameters:

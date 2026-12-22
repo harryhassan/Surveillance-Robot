@@ -17,11 +17,14 @@ Start/goal are in the MAP frame, in metres (the frame of /amcl_pose and /goal_po
 from __future__ import annotations
 
 import argparse
+import base64
 import io
+import json
 import math
 import os
 import shlex
 import shutil
+import socket
 import struct
 import subprocess
 import sys
@@ -222,6 +225,112 @@ def run_uart_mode(
                     return 1
 
 
+def _execute_pil_request(
+    command_str: str, work_dir: str, script_path: str
+) -> tuple[bool, bytes | None, str]:
+    """Run translated command in work_dir and return (ok, archive_bytes, error_msg)."""
+    out_dir = os.path.join(work_dir, "output")
+    shutil.rmtree(out_dir, ignore_errors=True)
+    argv = translate_remote_command(command_str, work_dir, script_path)
+    print(f"[pil] Executing in {work_dir}: {' '.join(shlex.quote(a) for a in argv)}")
+    proc = subprocess.run(argv, cwd=work_dir, capture_output=True, text=True)
+    if proc.stdout:
+        print(proc.stdout, end="")
+    if proc.stderr:
+        print(proc.stderr, end="", file=sys.stderr)
+    if proc.returncode != 0:
+        detail = (proc.stderr or proc.stdout or "").strip()
+        return False, None, f"Command failed (exit {proc.returncode}): {detail}"
+    if not os.path.isdir(out_dir):
+        return False, None, f"Expected output directory not found: {out_dir}"
+    return True, build_tar_gz_bytes(out_dir, arcname="output"), ""
+
+
+def run_ws_mode(
+    host: str, port: int, work_dir: str, script_path: str, once: bool = False
+) -> int:
+    """Zero-dependency RFC-6455 WebSocket server for PIL path planning over Wi-Fi/LAN."""
+    from ws_proto import (
+        OP_CLOSE,
+        recv_message,
+        send_close,
+        send_text,
+        server_handshake,
+    )
+
+    os.makedirs(work_dir, exist_ok=True)
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind((host, int(port)))
+    srv.listen(4)
+    print(f"[ws] Listening for PIL WebSocket connections on ws://{host}:{port} in {work_dir}...")
+
+    served_any = False
+    try:
+        while True:
+            try:
+                conn, addr = srv.accept()
+            except KeyboardInterrupt:
+                print("\n[ws] Interrupted by user. Exiting.")
+                return 0
+            conn.settimeout(60.0)
+            print(f"[ws] Client connected: {addr}")
+            try:
+                server_handshake(conn)
+                while True:
+                    opcode, raw = recv_message(conn, expect_masked=True, reply_masked=False)
+                    if opcode == OP_CLOSE:
+                        send_close(conn, mask_payload=False)
+                        break
+                    try:
+                        req = json.loads(raw.decode("utf-8"))
+                        files = req.get("files") or {}
+                        for fname, b64_content in files.items():
+                            safe_name = os.path.basename(str(fname))
+                            data = base64.b64decode(b64_content)
+                            with open(os.path.join(work_dir, safe_name), "wb") as f:
+                                f.write(data)
+                            print(f"[ws] Received file '{safe_name}' ({len(data)} bytes)")
+                        command_str = str(req.get("cmd", "")).strip()
+                        if not command_str:
+                            send_text(conn, json.dumps({"ok": False, "error": "Empty cmd"}))
+                            continue
+                        ok, archive_bytes, err_msg = _execute_pil_request(
+                            command_str, work_dir, script_path
+                        )
+                        if ok and archive_bytes is not None:
+                            send_text(
+                                conn,
+                                json.dumps({
+                                    "ok": True,
+                                    "archive_b64": base64.b64encode(archive_bytes).decode("ascii"),
+                                }),
+                            )
+                            served_any = True
+                            print(f"[ws] Sent output archive ({len(archive_bytes)} bytes).")
+                        else:
+                            send_text(conn, json.dumps({"ok": False, "error": err_msg}))
+                    except Exception as exc:
+                        send_text(conn, json.dumps({"ok": False, "error": str(exc)}))
+                    if once and served_any:
+                        send_close(conn, mask_payload=False)
+                        return 0
+            except EOFError:
+                pass
+            except Exception as exc:
+                print(f"[ws][error] {exc}", file=sys.stderr)
+            finally:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+                print(f"[ws] Client disconnected: {addr}")
+            if once and served_any:
+                return 0
+    finally:
+        srv.close()
+
+
 def save_plot(gm, found, smooth, out_png, show=False):
     import matplotlib
     if not show:
@@ -299,11 +408,22 @@ def main() -> int:
     ap.add_argument("--show", action="store_true", help="open an interactive plot window")
     ap.add_argument("--uart-listen", action="store_true",
                     help="receive map files + command over UART, run pipeline, and send output back")
+    ap.add_argument("--ws-listen", action="store_true",
+                    help="receive map files + command over WebSocket (Wi-Fi/LAN), run pipeline, and send output back")
+    ap.add_argument("--ws-host", default="0.0.0.0", help="WebSocket bind host (default: 0.0.0.0)")
+    ap.add_argument("--ws-port", type=int, default=8766, help="WebSocket bind port (default: 8766)")
     ap.add_argument("--once", action="store_true",
-                    help="with --uart-listen, exit after one request instead of looping continuously")
+                    help="with --uart-listen or --ws-listen, exit after one request instead of looping")
     ap.add_argument("--uart-port", default="/dev/serial0", help="Pi UART device (default: /dev/serial0)")
     ap.add_argument("--uart-baud", type=int, default=115200, help="UART baud rate (default: 115200)")
     args = ap.parse_args()
+
+    if args.ws_listen:
+        default_pi_dir = "/home/pi/testing/path_planning"
+        work_dir = default_pi_dir if os.path.isdir(default_pi_dir) or here == default_pi_dir else here
+        return run_ws_mode(
+            args.ws_host, args.ws_port, work_dir, os.path.abspath(__file__), once=args.once
+        )
 
     if args.uart_listen:
         default_pi_dir = "/home/pi/testing/path_planning"

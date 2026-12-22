@@ -23,6 +23,8 @@ class AppConfig extends ChangeNotifier {
     _kUpload: 'true',
     _kAi: 'http://localhost:5050',
     _kRemoteBridge: 'http://localhost:5055',
+    _kPilEnabled: 'false',
+    _kPilWsUrl: '',
   };
 
   static const _kUrl = 'rosbridge_url';
@@ -40,6 +42,8 @@ class AppConfig extends ChangeNotifier {
   static const _kUpload = 'upload_live_activity';
   static const _kAi = 'ai_url';
   static const _kRemoteBridge = 'remote_bridge_url';
+  static const _kPilEnabled = 'pil_enabled';
+  static const _kPilWsUrl = 'pil_ws_url';
 
   final Map<String, String> _values = Map.of(defaults);
 
@@ -65,9 +69,15 @@ class AppConfig extends ChangeNotifier {
   /// AI Commander server (Step 13), without a trailing slash.
   String get aiUrl => _values[_kAi]!.replaceFirst(RegExp(r'/+$'), '');
 
-  /// Remote control bridge API (port 5055) for parallel mobile clients.
+  /// Remote control bridge API (port 5055) for parallel mobile & web clients.
   String get remoteBridgeUrl =>
       _values[_kRemoteBridge]!.replaceFirst(RegExp(r'/+$'), '');
+
+  /// Run path planning/smoothing on Raspberry Pi 3 over WebSocket (PIL).
+  bool get pilEnabled => _values[_kPilEnabled] == 'true';
+
+  /// WebSocket URL for Raspberry Pi 3 PIL server (e.g. ws://192.168.1.50:8766).
+  String get pilWsUrl => _values[_kPilWsUrl]!.trim();
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -81,6 +91,26 @@ class AppConfig extends ChangeNotifier {
     if (prefs.getString(_kGazebo) == legacyGazebo) {
       _values[_kGazebo] = defaults[_kGazebo]!;
       await prefs.setString(_kGazebo, _values[_kGazebo]!);
+    }
+    // On Web, auto-point default/localhost URLs to the host serving the page so
+    // any laptop or phone on the same Wi-Fi connects over WebSockets immediately.
+    if (kIsWeb) {
+      final host = Uri.base.host;
+      if (host.isNotEmpty && host != '0.0.0.0') {
+        void rewriteLocalhost(String key, String scheme, String portPath) {
+          final parsed = Uri.tryParse(_values[key]!);
+          if (parsed == null ||
+              parsed.host == 'localhost' ||
+              parsed.host == '127.0.0.1') {
+            _values[key] = '$scheme://$host:$portPath';
+          }
+        }
+
+        rewriteLocalhost(_kUrl, 'ws', '9090');
+        rewriteLocalhost(_kApi, 'http', '8000/api');
+        rewriteLocalhost(_kAi, 'http', '5050');
+        rewriteLocalhost(_kRemoteBridge, 'http', '5055');
+      }
     }
     notifyListeners();
   }
@@ -98,6 +128,8 @@ class AppConfig extends ChangeNotifier {
     String? aiUrl,
     String? remoteBridgeUrl,
     String? piSensorWsUrl,
+    bool? pilEnabled,
+    String? pilWsUrl,
     String? mappingMode,
     String? outputMapPrefix,
     bool? autoExploreFirstRun,
@@ -115,6 +147,8 @@ class AppConfig extends ChangeNotifier {
     if (aiUrl != null) _values[_kAi] = aiUrl.trim();
     if (remoteBridgeUrl != null) _values[_kRemoteBridge] = remoteBridgeUrl.trim();
     if (piSensorWsUrl != null) _values[_kPiSensorUrl] = piSensorWsUrl.trim();
+    if (pilEnabled != null) _values[_kPilEnabled] = '$pilEnabled';
+    if (pilWsUrl != null) _values[_kPilWsUrl] = pilWsUrl.trim();
     if (mappingMode != null) _values[_kMappingMode] = mappingMode;
     if (outputMapPrefix != null) _values[_kOutputMapPrefix] = outputMapPrefix.trim();
     if (autoExploreFirstRun != null) _values[_kAutoExplore] = '$autoExploreFirstRun';
@@ -145,6 +179,8 @@ class AppConfig extends ChangeNotifier {
       aiUrl: 'http://$host:5050',
       remoteBridgeUrl: 'http://$host:5055',
       piSensorWsUrl: piSensorWsUrl,
+      pilEnabled: pilEnabled,
+      pilWsUrl: pilWsUrl,
       mappingMode: mappingMode,
       outputMapPrefix: outputMapPrefix,
       autoExploreFirstRun: autoExploreFirstRun,

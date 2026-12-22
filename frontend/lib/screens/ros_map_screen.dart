@@ -582,6 +582,15 @@ class _RosMapScreenState extends State<RosMapScreen> {
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(
+            onPressed: data.canSendGoals
+                ? () {
+                    data.sendGoal(6.5, 6.2, yaw: -2.356);
+                    _snack('Returning to start corner (6.5, 6.2).');
+                  }
+                : null,
+            icon: const Icon(Icons.home, size: 18),
+            label: const Text('Return to Start')),
+        OutlinedButton.icon(
             onPressed: data.reloadMap,
             icon: const Icon(Icons.refresh, size: 18),
             label: const Text('Reload map')),

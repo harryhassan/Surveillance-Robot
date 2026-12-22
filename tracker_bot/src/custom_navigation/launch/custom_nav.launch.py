@@ -27,6 +27,8 @@ def generate_launch_description():
     output_map_prefix = LaunchConfiguration("output_map_prefix")
     approach_standoff_m = LaunchConfiguration("approach_standoff_m")
     pil = LaunchConfiguration("pil")
+    pil_transport = LaunchConfiguration("pil_transport")
+    pil_ws_url = LaunchConfiguration("pil_ws_url")
     uart_port = LaunchConfiguration("uart_port")
     uart_baud = LaunchConfiguration("uart_baud")
     pil_output_dir = LaunchConfiguration("pil_output_dir")
@@ -43,21 +45,23 @@ def generate_launch_description():
         DeclareLaunchArgument("nav_mode", default_value="localize"),
         DeclareLaunchArgument("map_yaml", default_value=""),
         DeclareLaunchArgument("auto_initial_pose", default_value="true"),
-        DeclareLaunchArgument("initial_x", default_value="6.2"),
-        DeclareLaunchArgument("initial_y", default_value="6.0"),
-        DeclareLaunchArgument("initial_yaw", default_value="0.0"),
+        DeclareLaunchArgument("initial_x", default_value="6.5"),
+        DeclareLaunchArgument("initial_y", default_value="6.2"),
+        DeclareLaunchArgument("initial_yaw", default_value="-2.356"),
         DeclareLaunchArgument("explore", default_value="false"),
         DeclareLaunchArgument("output_map_prefix", default_value="~/maps/auto_map"),
-        DeclareLaunchArgument("approach_standoff_m", default_value="0.75"),
+        DeclareLaunchArgument("approach_standoff_m", default_value="0.65"),
         DeclareLaunchArgument("pil", default_value="false"),
+        DeclareLaunchArgument("pil_transport", default_value="ws"),
+        DeclareLaunchArgument("pil_ws_url", default_value=""),
         DeclareLaunchArgument("uart_port", default_value="/dev/ttyUSB0"),
         DeclareLaunchArgument("uart_baud", default_value="115200"),
         DeclareLaunchArgument("pil_output_dir", default_value="~/pil_output"),
-        DeclareLaunchArgument("v_max", default_value="0.26"),
-        DeclareLaunchArgument("w_max", default_value="1.2"),
+        DeclareLaunchArgument("v_max", default_value="0.65"),
+        DeclareLaunchArgument("w_max", default_value="2.0"),
         DeclareLaunchArgument("goal_tolerance", default_value="0.16"),
-        DeclareLaunchArgument("slow_down_dist", default_value="0.55"),
-        DeclareLaunchArgument("rotate_in_place_thresh", default_value="0.55"),
+        DeclareLaunchArgument("slow_down_dist", default_value="0.40"),
+        DeclareLaunchArgument("rotate_in_place_thresh", default_value="0.85"),
         Node(
             package="custom_navigation",
             executable="bringup_gate_node",
@@ -84,6 +88,8 @@ def generate_launch_description():
                     "use_sim_time": ParameterValue(use_sim_time, value_type=bool),
                     "approach_standoff_m": ParameterValue(approach_standoff_m, value_type=float),
                     "pil_enabled": ParameterValue(pil, value_type=bool),
+                    "pil_transport": pil_transport,
+                    "pil_ws_url": pil_ws_url,
                     "uart_port": uart_port,
                     "uart_baud": ParameterValue(uart_baud, value_type=int),
                     "pil_output_dir": pil_output_dir,

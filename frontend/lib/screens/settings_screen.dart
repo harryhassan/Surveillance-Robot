@@ -29,7 +29,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final _quickHost = TextEditingController(
       text: Uri.tryParse(cfg.rosbridgeUrl)?.host ?? 'localhost');
   late final _piSensor = TextEditingController(text: cfg.piSensorWsUrl);
+  late final _pilWsUrl = TextEditingController(text: cfg.pilWsUrl);
   late final _outputMap = TextEditingController(text: cfg.outputMapPrefix);
+  late bool _pilEnabled = cfg.pilEnabled;
   late String _mappingMode = cfg.mappingMode;
   late bool _autoExplore = cfg.autoExploreFirstRun;
   late bool _upload = cfg.uploadLiveActivity;
@@ -38,7 +40,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
-    for (final c in [_url, _distro, _user, _ws, _map, _domain, _gazebo, _api, _ai, _remoteBridge, _quickHost, _piSensor, _outputMap]) {
+    for (final c in [_url, _distro, _user, _ws, _map, _domain, _gazebo, _api, _ai, _remoteBridge, _quickHost, _piSensor, _pilWsUrl, _outputMap]) {
       c.dispose();
     }
     super.dispose();
@@ -57,6 +59,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _remoteBridge.text = cfg.remoteBridgeUrl;
     _quickHost.text = Uri.tryParse(cfg.rosbridgeUrl)?.host ?? 'localhost';
     _piSensor.text = cfg.piSensorWsUrl;
+    _pilWsUrl.text = cfg.pilWsUrl;
+    _pilEnabled = cfg.pilEnabled;
     _outputMap.text = cfg.outputMapPrefix;
     _mappingMode = cfg.mappingMode;
     _autoExplore = cfg.autoExploreFirstRun;
@@ -81,6 +85,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       aiUrl: _ai.text,
       remoteBridgeUrl: _remoteBridge.text,
       piSensorWsUrl: _piSensor.text,
+      pilEnabled: _pilEnabled,
+      pilWsUrl: _pilWsUrl.text,
       mappingMode: _mappingMode,
       outputMapPrefix: _outputMap.text,
       autoExploreFirstRun: _autoExplore,
@@ -189,11 +195,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Text('Connect Phone to Laptop (Parallel Mode)',
+                            Text('Connect Phone / Browser to Laptop (Parallel Mode)',
                                 style: Theme.of(context).textTheme.titleMedium),
                             const SizedBox(height: 6),
                             const Text(
-                              'Use the same Wi-Fi network (enter laptop IP) or USB with scripts/connect_android.ps1 (localhost). Updates rosbridge, Database API, AI Commander, and Remote Bridge together.',
+                              'Use the same Wi-Fi network (enter laptop IP) or USB with scripts/connect_android.ps1 (localhost). From any browser (Brave, Chrome, etc.) on the same Wi-Fi, open http://<laptop-ip>:5055/. Updates rosbridge, Database API, AI Commander, and Web & Mobile Bridge together.',
                             ),
                             const SizedBox(height: 10),
                             TextFormField(
@@ -259,6 +265,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       child: Text(
                         'Searches active private IPv4 subnets for a Raspberry Pi with MAC prefix b8-27-eb. Discovery fills this field; tap Save to connect. You can also type an address manually. This connection is separate from rosbridge.'),
                     ),
+                    Text('Raspberry Pi Path Planner (PIL over WebSocket)',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Offload A* + spline planning to Raspberry Pi'),
+                      subtitle: const Text(
+                          'Runs tracker_bot/pi_worker/main.py --ws-listen over Wi-Fi WebSocket (falls back to laptop A* if Pi is unreachable).'),
+                      value: _pilEnabled,
+                      onChanged: (v) => setState(() => _pilEnabled = v),
+                    ),
+                    _field(
+                      _pilWsUrl,
+                      'Pi PIL WebSocket URL',
+                      hint: 'ws://192.168.1.50:8766 (blank uses local A*)',
+                      validator: (v) {
+                        if (v == null || v.trim().isEmpty) return null;
+                        return AppConfig.validateWsUrl(v);
+                      },
+                    ),
+                    const SizedBox(height: 8),
                     Text('WSL / ROS (used by the Launcher, Step 4)',
                         style: Theme.of(context).textTheme.titleMedium),
                     const SizedBox(height: 10),
@@ -320,7 +346,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     _field(_ai, 'AI server URL',
                         hint: 'http://localhost:5050',
                         validator: (v) => AppConfig.validateHttpUrl(v ?? '')),
-                    _field(_remoteBridge, 'Mobile Remote Bridge URL',
+                    _field(_remoteBridge, 'Web & Mobile Bridge URL',
                         hint: 'http://localhost:5055',
                         validator: (v) => AppConfig.validateHttpUrl(v ?? '')),
                     const SizedBox(height: 8),
