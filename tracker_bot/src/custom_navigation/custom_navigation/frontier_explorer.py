@@ -140,12 +140,12 @@ class FrontierExplorerNode(Node):
         self.declare_parameter("base_frame", "base_footprint")
         self.declare_parameter("inflation_radius_m", 0.38)
         self.declare_parameter("min_frontier_cells", 6)
-        self.declare_parameter("goal_timeout_sec", 40.0)
-        self.declare_parameter("stall_timeout_sec", 8.0)
+        self.declare_parameter("goal_timeout_sec", 20.0)
+        self.declare_parameter("stall_timeout_sec", 4.5)
         self.declare_parameter("stall_min_move_m", 0.15)
-        self.declare_parameter("settle_empty_ticks", 8)
-        self.declare_parameter("min_explore_sec", 12.0)
-        self.declare_parameter("min_mapped_free_cells", 2500)
+        self.declare_parameter("settle_empty_ticks", 5)
+        self.declare_parameter("min_explore_sec", 6.0)
+        self.declare_parameter("min_mapped_free_cells", 2000)
         self.declare_parameter("auto_start", True)
         self.declare_parameter("save_on_complete", True)
         self.declare_parameter("output_map_prefix", "~/maps/auto_map")
@@ -166,6 +166,8 @@ class FrontierExplorerNode(Node):
         self.state = "exploring" if bool(self.get_parameter("auto_start").value) else "idle"
         self.occ: Optional[np.ndarray] = None
         self.grid_map: Optional[GridMap] = None
+        self._latest_map_msg: Optional[OccupancyGrid] = None
+        self._map_dirty: bool = False
         self.active_goal: Optional[Tuple[float, float]] = None
         self.goal_sent_mono: float = 0.0
         self._last_progress_xy: Optional[Tuple[float, float]] = None
@@ -189,7 +191,7 @@ class FrontierExplorerNode(Node):
         self.create_subscription(String, "/nav_status", self._nav_status_cb, 10)
         self.create_subscription(String, "/exploration_cmd", self._cmd_cb, 10)
 
-        self.create_timer(0.4, self._tick)
+        self.create_timer(0.25, self._tick)
         self._publish_status(self.state)
         self.get_logger().info(
             f"FrontierExplorerNode ready (state={self.state}, output={self.output_map_prefix})"
@@ -208,9 +210,18 @@ class FrontierExplorerNode(Node):
         self.stop_pub.publish(msg)
 
     def _map_cb(self, msg: OccupancyGrid) -> None:
-        w, h = msg.info.width, msg.info.height
-        if w <= 0 or h <= 0:
+        if msg.info.width <= 0 or msg.info.height <= 0:
             return
+        # Defer expensive GridMap distance-transform rebuild to _tick().
+        self._latest_map_msg = msg
+        self._map_dirty = True
+
+    def _rebuild_map_if_dirty(self) -> None:
+        if not self._map_dirty or self._latest_map_msg is None:
+            return
+        msg = self._latest_map_msg
+        self._map_dirty = False
+        w, h = msg.info.width, msg.info.height
         self.occ = np.asarray(msg.data, dtype=np.int16).reshape((h, w))
         self.grid_map = GridMap.from_occupancy_data(
             msg.data,
@@ -320,7 +331,10 @@ class FrontierExplorerNode(Node):
         return bool(np.any(free_mask & adj_unknown))
 
     def _tick(self) -> None:
-        if self.state != "exploring" or self.occ is None or self.grid_map is None:
+        if self.state != "exploring":
+            return
+        self._rebuild_map_if_dirty()
+        if self.occ is None or self.grid_map is None:
             return
 
         pose = lookup_robot_pose(self.tf_buffer, target_frame=self.map_frame)
@@ -372,8 +386,8 @@ class FrontierExplorerNode(Node):
             elapsed = time.monotonic() - self._started_mono
             if (free_cells < self.min_mapped_free_cells or elapsed < self.min_explore_sec) and elapsed < 25.0:
                 kick = Twist()
-                kick.linear.x = 0.05
-                kick.angular.z = 0.65
+                kick.linear.x = 0.16
+                kick.angular.z = 0.95
                 self.cmd_pub.publish(kick)
                 self._empty_ticks = 0
                 return
@@ -389,6 +403,7 @@ class FrontierExplorerNode(Node):
             return
 
         best = candidates[0]
+        self.cmd_pub.publish(Twist())
         self.active_goal = (best.wx, best.wy)
         now_mono = time.monotonic()
         self.goal_sent_mono = now_mono

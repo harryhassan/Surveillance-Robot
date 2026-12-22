@@ -263,6 +263,36 @@ def test_orchestrator_mode_selection(tmp_path):
     assert choose_initial_mode("auto", missing_yaml, auto_explore_first_run=False)[0] == "failed"
 
 
+def test_orchestrator_stop_all_cleans_children_when_publish_fails(monkeypatch):
+    from custom_navigation import auto_map_orchestrator as orch_mod
+
+    terminated = []
+    cleaned = []
+
+    class BrokenPub:
+        def publish(self, _msg):
+            raise RuntimeError("publisher context invalid")
+
+    class FakeProc:
+        def __init__(self, name):
+            self.name = name
+
+    monkeypatch.setattr(orch_mod, "_terminate_proc", lambda p: terminated.append(p.name if p else None))
+    monkeypatch.setattr(orch_mod, "_cleanup_orphan_children", lambda: cleaned.append(True))
+
+    node = orch_mod.AutoMapOrchestratorNode.__new__(orch_mod.AutoMapOrchestratorNode)
+    node.stop_pub = BrokenPub()
+    node.nav_proc = FakeProc("nav")
+    node.slam_proc = FakeProc("slam")
+    node.loc_proc = FakeProc("loc")
+
+    node.stop_all()
+
+    assert terminated == ["nav", "slam", "loc"]
+    assert node.nav_proc is None and node.slam_proc is None and node.loc_proc is None
+    assert cleaned == [True]
+
+
 def test_pil_uart_roundtrip_with_persistent_pi_listener(tmp_path):
     import os
     import shutil

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../config/ros_processes.dart';
 import '../services/app_state.dart';
@@ -16,6 +17,7 @@ class RosLauncherScreen extends StatefulWidget {
 class _RosLauncherScreenState extends State<RosLauncherScreen> {
   final wsl = WslService.instance;
   late String _selected = wsl.processes.first.key;
+  Timer? _remoteLogTimer;
 
   @override
   void initState() {
@@ -24,7 +26,17 @@ class _RosLauncherScreenState extends State<RosLauncherScreen> {
     if (WslService.isRemote) {
       wsl.connectRemoteStatusStream();
       wsl.fetchRemoteLogs(_selected);
+      _remoteLogTimer = Timer.periodic(
+        const Duration(seconds: 2),
+        (_) => wsl.fetchRemoteLogs(_selected),
+      );
     }
+  }
+
+  @override
+  void dispose() {
+    _remoteLogTimer?.cancel();
+    super.dispose();
   }
 
   void _select(String key) {

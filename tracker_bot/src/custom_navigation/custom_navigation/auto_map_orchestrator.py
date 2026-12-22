@@ -48,13 +48,49 @@ def _terminate_proc(proc: Optional[subprocess.Popen]) -> None:
         return
     try:
         os.killpg(os.getpgid(proc.pid), signal.SIGINT)
-        proc.wait(timeout=6.0)
+        proc.wait(timeout=2.5)
     except Exception:
         try:
             os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
-            proc.wait(timeout=2.0)
+            proc.wait(timeout=1.5)
         except Exception:
             pass
+
+
+_CHILD_KILL_PATTERN = (
+    r"localization_launch|nav2_amcl/amcl|nav2_map_server/map_server|"
+    r"lifecycle_manager_localization|slam_toolbox|custom_nav\.launch|"
+    r"bringup_gate_node|planner_node|smoother_node|tb3_mpc_controller|"
+    r"frontier_explorer_node"
+)
+
+
+def _cleanup_orphan_children() -> None:
+    """Terminate leftover SLAM/AMCL/Nav child nodes from prior crashed runs."""
+    try:
+        chk = subprocess.run(
+            ["pgrep", "-f", _CHILD_KILL_PATTERN],
+            capture_output=True,
+            timeout=2.0,
+            check=False,
+        )
+        if chk.returncode != 0:
+            return
+        subprocess.run(
+            ["pkill", "-INT", "-f", _CHILD_KILL_PATTERN],
+            capture_output=True,
+            timeout=2.0,
+            check=False,
+        )
+        time.sleep(0.4)
+        subprocess.run(
+            ["pkill", "-KILL", "-f", _CHILD_KILL_PATTERN],
+            capture_output=True,
+            timeout=2.0,
+            check=False,
+        )
+    except Exception:
+        pass
 
 
 class AutoMapOrchestratorNode(Node):
@@ -198,7 +234,7 @@ class AutoMapOrchestratorNode(Node):
             "use_sim_time:=true",
             f"slam_params_file:={slam_params}",
             "autostart:=true",
-        ])
+        ], log_path="/tmp/orch_slam.log")
         self.nav_proc = self._spawn_ros([
             "ros2", "launch", "custom_navigation", "custom_nav.launch.py",
             "use_sim_time:=true",
@@ -206,13 +242,13 @@ class AutoMapOrchestratorNode(Node):
             "nav_mode:=slam",
             "explore:=true",
             "approach_standoff_m:=0.0",
-            "v_max:=0.55",
-            "w_max:=2.0",
-            "goal_tolerance:=0.32",
-            "slow_down_dist:=0.30",
+            "v_max:=0.65",
+            "w_max:=2.2",
+            "goal_tolerance:=0.38",
+            "slow_down_dist:=0.25",
             "rotate_in_place_thresh:=1.25",
             f"output_map_prefix:={self.output_map_prefix}",
-        ])
+        ], log_path="/tmp/orch_slam_nav.log")
 
     def _start_localize(self, map_yaml: str, ix: float, iy: float, iyaw: float) -> None:
         self.stop_all()
@@ -296,15 +332,20 @@ class AutoMapOrchestratorNode(Node):
                 self.exp_cmd_pub.publish(s)
 
     def stop_all(self) -> None:
-        stop_msg = Bool()
-        stop_msg.data = True
-        self.stop_pub.publish(stop_msg)
+        try:
+            if rclpy.ok():
+                stop_msg = Bool()
+                stop_msg.data = True
+                self.stop_pub.publish(stop_msg)
+        except Exception:
+            pass
         _terminate_proc(self.nav_proc)
         _terminate_proc(self.slam_proc)
         _terminate_proc(self.loc_proc)
         self.nav_proc = None
         self.slam_proc = None
         self.loc_proc = None
+        _cleanup_orphan_children()
 
 
 def main(args=None) -> None:

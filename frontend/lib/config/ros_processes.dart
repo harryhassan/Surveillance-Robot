@@ -102,7 +102,7 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
       command: 'ros2 launch ${gz.pkg} ${gz.launch}',
       killPattern: 'gz sim|parameter_bridge|robot_state_publisher|turtlebot3_gazebo|surveillance_world\\.launch|robot_mapping\\.launch',
       requiresPackage: gz.pkg,
-      startAllWait: const Duration(seconds: 15), // Gazebo is slow to come up
+      startAllWait: const Duration(seconds: 8), // faster parallel bringup
     ),
     const RosProcessDef(
       key: 'cam_compress',
@@ -147,6 +147,10 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
       key: 'auto_map',
       label: 'AMCL / SLAM Auto Map',
       description: 'Validate map, localize or explore, save and hand over',
+      setupLines: const [
+        'pkill -INT -f "auto_map_manager|localization_launch|nav2_amcl/amcl|nav2_map_server/map_server|lifecycle_manager_localization|slam_toolbox|custom_nav\\.launch|bringup_gate_node|planner_node|smoother_node|tb3_mpc_controller|frontier_explorer_node" 2>/dev/null || true',
+        'sleep 0.3',
+      ],
       command: 'ros2 run custom_navigation auto_map_manager --ros-args '
           '-p mapping_mode:="${c.mappingMode}" '
           '-p existing_map_yaml:="$map" '

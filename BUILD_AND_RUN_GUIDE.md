@@ -9,6 +9,42 @@ This guide covers building and running **all four parts** of the project in para
 
 ---
 
+## 0. Sharing With Teammates (Quick Setup Checklist)
+
+### Option 1 — Zero Setup (Same Wi-Fi, Live Demo)
+If you just want teammates to view and control **your** running simulation on their laptop or phone:
+- Open **`http://<your-laptop-ip>:5055/`** in Brave/Chrome (shown in your **Status** tab).
+- Nothing needs to be installed on their device. *(Make sure your one-time Administrator Firewall rule in Section 3 is enabled.)*
+
+### Option 2 — Full Local Setup on a Teammate's Laptop (`clone` Branch)
+Clone the ready-to-run branch:
+```bash
+git clone -b clone https://github.com/harryhassan/Surveillance-Robot.git
+```
+Then install once:
+1. **Windows 11 + WSL2 Ubuntu 24.04** with **ROS 2 Jazzy + Gazebo Harmonic + packages**:
+   ```bash
+   sudo apt update && sudo apt install -y \
+     ros-jazzy-desktop ros-jazzy-ros-gz-sim ros-jazzy-ros-gz-bridge \
+     ros-jazzy-nav2-bringup ros-jazzy-nav2-minimal-tb3-sim \
+     ros-jazzy-slam-toolbox ros-jazzy-rosbridge-server \
+     ros-jazzy-image-transport-plugins python3-colcon-common-extensions python3-venv
+   ```
+2. **Flutter SDK** on Windows (+ Visual Studio **Desktop development with C++** workload to build `.exe`; Android Studio/SDK only if building `.apk`).
+3. **WSL Python environments:**
+   - **YOLO (`~/yolo_env`):** `python3 -m venv ~/yolo_env && ~/yolo_env/bin/pip install ultralytics opencv-python pyyaml "numpy<2"`
+   - **AI Commander + Web/Mobile Bridge (`~/ai_env`):** `python3 -m venv ~/ai_env && ~/ai_env/bin/pip install fastapi uvicorn websockets groq python-multipart`
+   - **Optional Analytics DB (`~/db_env` + PostgreSQL):** `bash frontend/backend/setup_wsl.sh`
+4. **Link & build the ROS 2 workspace:**
+   ```powershell
+   .\scripts\connect_wsl.ps1
+   ```
+5. **Update username/paths in app Settings:**
+   - Change **Linux user**, **ROS workspace**, and **Map YAML** from `harry` to their own Ubuntu username.
+   - *(Optional)* Put their own free Groq API key in `~/.config/surveillance/groq_api_key` (`chmod 600`).
+
+---
+
 ## Architecture & Port Map
 
 | Service | Port | Protocol | Purpose |

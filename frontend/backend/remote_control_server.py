@@ -38,9 +38,9 @@ WEB_DIR_CANDIDATES = [
 
 START_ALL_ORDER = ["rosbridge", "gazebo", "auto_map", "yolo", "db_api", "ai_api"]
 START_ALL_WAIT = {
-    "rosbridge": 2.0,
-    "gazebo": 12.0,
-    "auto_map": 3.0,
+    "rosbridge": 1.5,
+    "gazebo": 8.0,
+    "auto_map": 2.0,
     "yolo": 1.0,
     "db_api": 1.0,
     "ai_api": 1.0,
@@ -55,15 +55,58 @@ app.add_middleware(
 )
 
 _op_lock = threading.Lock()
+_patterns_cache_mtime: float = -1.0
+_patterns_cache: List[tuple[str, re.Pattern[str]]] = []
+_ips_cache_time: float = 0.0
+_ips_cache: List[Dict[str, str]] = []
 
 
-def _validate_key(key: str) -> str:
-    if not KEY_RE.match(key):
-        raise HTTPException(status_code=400, detail=f"Invalid process key: {key}")
-    return key
+def _load_status_patterns() -> List[tuple[str, re.Pattern[str]]]:
+    global _patterns_cache_mtime, _patterns_cache
+    status_sh = LAUNCHER_DIR / "status.sh"
+    if not status_sh.is_file():
+        return []
+    try:
+        mtime = status_sh.stat().st_mtime
+        if mtime == _patterns_cache_mtime and _patterns_cache:
+            return _patterns_cache
+        parsed: List[tuple[str, re.Pattern[str]]] = []
+        for line in status_sh.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = re.match(r'^pgrep -f "(.+)" >/dev/null && echo ([a-z0-9_]+)=1', line.strip())
+            if m:
+                try:
+                    parsed.append((m.group(2), re.compile(m.group(1))))
+                except re.error:
+                    continue
+        _patterns_cache_mtime = mtime
+        _patterns_cache = parsed
+        return parsed
+    except Exception:
+        return []
 
 
 def _read_status() -> Dict[str, bool]:
+    patterns = _load_status_patterns()
+    proc_dir = pathlib.Path("/proc")
+    if patterns and proc_dir.is_dir():
+        cmdlines: List[str] = []
+        try:
+            for entry in os.scandir(proc_dir):
+                if not entry.name.isdigit():
+                    continue
+                try:
+                    raw = pathlib.Path(entry.path, "cmdline").read_bytes()
+                    if raw:
+                        cmdlines.append(raw.replace(b"\x00", b" ").decode("utf-8", errors="ignore"))
+                except OSError:
+                    continue
+            return {
+                key: any(rx.search(cl) is not None for cl in cmdlines)
+                for key, rx in patterns
+            }
+        except Exception:
+            pass
+
     status_sh = LAUNCHER_DIR / "status.sh"
     if not status_sh.is_file():
         return {}
@@ -106,12 +149,20 @@ def _current_gazebo_launch() -> Optional[str]:
     return m.group(1).strip() if m else None
 
 
-def _start_proc(key: str) -> bool:
+def _validate_key(key: str) -> str:
+    if not KEY_RE.match(key):
+        raise HTTPException(status_code=400, detail=f"Invalid process key: {key}")
+    return key
+
+
+def _start_proc(key: str, force: bool = False) -> bool:
     sh = LAUNCHER_DIR / f"{key}.sh"
     if not sh.is_file():
         return False
+    if not force and _read_status().get(key):
+        return True
     log_path = LAUNCHER_DIR / f"{key}.log"
-    log_f = open(log_path, "ab")
+    log_f = open(log_path, "wb")
     subprocess.Popen(
         ["setsid", "-w", "bash", str(sh)],
         stdout=log_f,
@@ -178,7 +229,11 @@ class SwitchMapRequest(BaseModel):
 
 
 def _detect_host_ips() -> List[Dict[str, str]]:
-    """Detect active non-loopback IPv4 LAN addresses visible from WSL."""
+    """Detect active non-loopback IPv4 LAN addresses visible from WSL (cached 10s)."""
+    global _ips_cache_time, _ips_cache
+    now = time.monotonic()
+    if _ips_cache and (now - _ips_cache_time) < 10.0:
+        return _ips_cache
     ips: List[Dict[str, str]] = []
     seen = set()
     try:
@@ -210,6 +265,8 @@ def _detect_host_ips() -> List[Dict[str, str]]:
         pass
     # Prefer home/office Wi-Fi ranges (192.168.*) first.
     ips.sort(key=lambda d: (0 if d["ip"].startswith("192.168.") else 1, d["interface"], d["ip"]))
+    _ips_cache_time = now
+    _ips_cache = ips
     return ips
 
 
@@ -262,8 +319,8 @@ def stop_process(key: str) -> Dict[str, object]:
     _validate_key(key)
     if key == "remote_bridge":
         raise HTTPException(status_code=400, detail="Cannot stop remote_bridge remotely")
-    ok = _stop_proc(key)
-    return {"ok": ok, "key": key}
+    threading.Thread(target=_stop_proc, args=(key,), daemon=True).start()
+    return {"ok": True, "key": key, "stopping": True}
 
 
 @app.post("/start_all")
@@ -377,7 +434,7 @@ async def ws_status(ws: WebSocket) -> None:
             if payload != last_payload:
                 await ws.send_text(payload)
                 last_payload = payload
-            await asyncio.sleep(2.0)
+            await asyncio.sleep(0.7)
     except WebSocketDisconnect:
         pass
     except Exception:

@@ -136,9 +136,9 @@ if [ -f "\$PIDF" ]; then
   if [ -n "\$P" ] && kill -0 -- -"\$P" 2>/dev/null; then
     echo "[LAUNCHER] SIGINT to process group \$P"
     kill -INT -- -"\$P" 2>/dev/null
-    for i in \$(seq 1 60); do kill -0 -- -"\$P" 2>/dev/null || break; sleep 0.1; done
+    for i in \$(seq 1 20); do kill -0 -- -"\$P" 2>/dev/null || break; sleep 0.1; done
     if kill -0 -- -"\$P" 2>/dev/null; then
-      echo "[LAUNCHER] Still running after 6 s, SIGKILL"
+      echo "[LAUNCHER] Still running after 2 s, SIGKILL"
       kill -KILL -- -"\$P" 2>/dev/null
     fi
   fi
@@ -146,7 +146,7 @@ if [ -f "\$PIDF" ]; then
 fi
 if pgrep -f "${d.killPattern}" >/dev/null; then
   echo "[LAUNCHER] Cleaning up leftovers matching: ${d.killPattern}"
-  pkill -INT -f "${d.killPattern}"; sleep 1
+  pkill -INT -f "${d.killPattern}"; sleep 0.3
   pkill -KILL -f "${d.killPattern}"
 fi
 exit 0
@@ -497,9 +497,10 @@ exit 0
     try {
       final r = await http
           .post(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/process/$key/start'))
-          .timeout(const Duration(seconds: 6));
+          .timeout(const Duration(seconds: 5));
       if (r.statusCode == 200) {
         st.value = ProcState.running;
+        Future<void>.delayed(const Duration(milliseconds: 600), _remoteRefresh);
       } else {
         _launcher(key, 'Remote start failed (${r.statusCode}): ${r.body}');
         st.value = ProcState.failed;
@@ -517,9 +518,10 @@ exit 0
     try {
       final r = await http
           .post(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/process/$key/stop'))
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 5));
       if (r.statusCode == 200) {
         st.value = ProcState.stopped;
+        Future<void>.delayed(const Duration(milliseconds: 600), _remoteRefresh);
       } else {
         _launcher(key, 'Remote stop failed (${r.statusCode}): ${r.body}');
         st.value = ProcState.failed;
