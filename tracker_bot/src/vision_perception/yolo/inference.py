@@ -169,7 +169,7 @@ class YoloNode(Node):
         cfg_goal = self.cameras_cfg.get("goal_pose", {})
         self.declare_parameter("staying_dwell_sec", float(cfg_goal.get("staying_dwell_sec", 5.0)))
         self.declare_parameter("goal_cooldown_sec", float(cfg_goal.get("goal_cooldown_sec", 15.0)))
-        self.declare_parameter("follow_any_activity", bool(cfg_goal.get("follow_any_activity", True)))
+        self.declare_parameter("follow_any_activity", bool(cfg_goal.get("follow_any_activity", False)))
         self.declare_parameter("retarget_dist_m", float(cfg_goal.get("retarget_dist_m", 0.75)))
         self.declare_parameter(
             "world_to_map", [float(v) for v in cfg_goal.get("world_to_map", [0.0, 0.0, 0.0])]

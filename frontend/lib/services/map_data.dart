@@ -73,6 +73,21 @@ class MapData extends ChangeNotifier {
 
   int _users = 0;
   final Map<String, StreamSubscription> _subs = {};
+  Timer? _mapRetryTimer;
+  Timer? _reloadDelayTimer;
+
+  void _ensureMapRetryTimer() {
+    _mapRetryTimer?.cancel();
+    if (_users == 0 || image != null) {
+      _mapRetryTimer = null;
+      return;
+    }
+    _mapRetryTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+      if (_users > 0 && image == null && _ros.connected.value) {
+        reloadMap();
+      }
+    });
+  }
 
   void attach() {
     if (_users++ == 0) _subscribeAll();
@@ -141,9 +156,14 @@ class MapData extends ChangeNotifier {
       explorationStatus = '${m['data']}';
       notifyListeners();
     });
+    _ensureMapRetryTimer();
   }
 
   void _unsubscribeAll() {
+    _mapRetryTimer?.cancel();
+    _mapRetryTimer = null;
+    _reloadDelayTimer?.cancel();
+    _reloadDelayTimer = null;
     for (final s in _subs.values) {
       s.cancel();
     }
@@ -160,6 +180,7 @@ class MapData extends ChangeNotifier {
     smoothed = const [];
     goal = null;
     notifyListeners();
+    _ensureMapRetryTimer();
   }
 
   /// Clears stale map/status immediately when starting a fresh SLAM remap.
@@ -175,14 +196,18 @@ class MapData extends ChangeNotifier {
     orchestratorState = 'mapping';
     localizationReady = false;
     notifyListeners();
+    _ensureMapRetryTimer();
   }
 
-  /// /map is transient-local (sent once). Re-subscribing makes rosbridge
-  /// deliver it again, e.g. after map_server was restarted.
+  /// /map is transient-local (sent once). Wait briefly after unsubscribing so
+  /// rosbridge does not drop the re-subscribe in the same packet burst.
   void reloadMap() {
     if (_users == 0) return;
+    _reloadDelayTimer?.cancel();
     _subs.remove(Topics.map.name)?.cancel();
-    _sub(Topics.map, 1000, onMap);
+    _reloadDelayTimer = Timer(const Duration(milliseconds: 120), () {
+      if (_users > 0) _sub(Topics.map, 1000, onMap);
+    });
   }
 
   // -------------------------------------------------------------- parsers
@@ -213,6 +238,8 @@ class MapData extends ChangeNotifier {
     cells = data;
     image = img;
     mapReceived = DateTime.now();
+    _mapRetryTimer?.cancel();
+    _mapRetryTimer = null;
     notifyListeners();
     old?.dispose();
   }

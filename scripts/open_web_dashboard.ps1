@@ -60,8 +60,8 @@ if ($lanIps) {
         Write-Host "  Same Wi-Fi ($($ip.InterfaceAlias)): http://$($ip.IPAddress):$p/" -ForegroundColor Green
     }
 }
-Write-Host "`nIf blocked on another laptop/phone, run PowerShell as Administrator:" -ForegroundColor DarkGray
-Write-Host '  New-NetFirewallRule -DisplayName "Surveillance Robot Bridge" -Direction Inbound -Protocol TCP -LocalPort 9090,8000,5050,5055 -Action Allow' -ForegroundColor DarkGray
+Write-Host "`nIf blocked on another laptop/phone (WSL2 mirrored firewall), run PowerShell as Administrator once:" -ForegroundColor DarkGray
+Write-Host '  .\scripts\enable_lan_firewall.ps1' -ForegroundColor DarkGray
 
 $brave = Find-Brave
 if ($brave) {

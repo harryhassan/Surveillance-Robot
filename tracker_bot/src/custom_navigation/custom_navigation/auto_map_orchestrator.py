@@ -190,12 +190,22 @@ class AutoMapOrchestratorNode(Node):
             self._publish_state("localized")
 
     def _cmd_cb(self, msg: String) -> None:
-        cmd = msg.data.strip().lower()
+        raw = msg.data.strip()
+        cmd = raw.lower()
         if cmd == "stop":
             self.stop_all()
+            self._publish_exp_status("stopped")
+            self._publish_state("stopped")
         elif cmd == "remap":
             self.stop_all()
             self._start_slam()
+        elif cmd == "reload" or cmd.startswith("reload:"):
+            target = raw.split(":", 1)[1].strip() if ":" in raw else self.existing_map_yaml
+            if target:
+                self.existing_map_yaml = str(Path(target).expanduser())
+            self._start_localize(
+                self.existing_map_yaml, self.initial_x, self.initial_y, self.initial_yaw
+            )
         elif cmd == "save_and_switch" and self.active_mode == "mapping":
             self.handover_requested = True
             s = String()

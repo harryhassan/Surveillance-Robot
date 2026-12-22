@@ -121,11 +121,12 @@ flutter build apk --release
 Output APK:
 `frontend\build\app\outputs\flutter-apk\app-release.apk`
 
-### One-Time Windows Firewall Rule (for Wi-Fi mode)
-Run PowerShell **as Administrator** once so phones and other laptops on the same Wi-Fi can reach your laptop:
+### One-Time Windows + WSL2 Firewall Rule (for Wi-Fi mode)
+Run PowerShell **as Administrator** once so phones and other laptops on the same Wi-Fi can reach your laptop (handles both Windows Defender Firewall AND WSL2 mirrored-networking Hyper-V Firewall):
 
 ```powershell
-New-NetFirewallRule -DisplayName "Surveillance Robot Bridge" -Direction Inbound -Protocol TCP -LocalPort 9090,8000,5050,5055 -Action Allow
+cd "c:\Users\harry\Desktop\IOT Project\Surveillance-Robot"
+.\scripts\enable_lan_firewall.ps1
 ```
 
 ### Connect Option A — USB Debugging (`adb reverse`)

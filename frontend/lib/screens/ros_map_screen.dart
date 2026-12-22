@@ -519,12 +519,7 @@ class _RosMapScreenState extends State<RosMapScreen> {
             onPressed: () {
               data.resetForRemap();
               data.sendOrchestratorCommand('remap');
-              if (WslService.isEnabled) {
-                final rvizSt = WslService.instance.state('rviz').value;
-                if (rvizSt == ProcState.stopped || rvizSt == ProcState.failed) {
-                  WslService.instance.start('rviz');
-                }
-              }
+              // RViz opens only when explicitly started from the Launcher tab.
             },
             icon: const Icon(Icons.explore),
             label: const Text('Start / remap')),
@@ -534,7 +529,12 @@ class _RosMapScreenState extends State<RosMapScreen> {
             onPressed: () {
               data.sendOrchestratorCommand('stop');
               if (WslService.isEnabled) {
-                WslService.instance.stop('rviz');
+                final rvizSt = WslService.instance.state('rviz').value;
+                if (rvizSt == ProcState.running ||
+                    rvizSt == ProcState.starting ||
+                    rvizSt == ProcState.external) {
+                  WslService.instance.stop('rviz');
+                }
               }
             },
             icon: const Icon(Icons.stop),
@@ -592,7 +592,17 @@ class _RosMapScreenState extends State<RosMapScreen> {
             icon: const Icon(Icons.home, size: 18),
             label: const Text('Return to Start')),
         OutlinedButton.icon(
-            onPressed: data.reloadMap,
+            onPressed: () {
+              if (data.orchestratorState == 'stopped' || data.image == null) {
+                data.sendOrchestratorCommand('reload:${AppConfig.instance.mapYaml}');
+                data.reloadMap();
+                Future<void>.delayed(const Duration(seconds: 3), () {
+                  if (mounted) data.reloadMap();
+                });
+              } else {
+                data.reloadMap();
+              }
+            },
             icon: const Icon(Icons.refresh, size: 18),
             label: const Text('Reload map')),
         OutlinedButton.icon(

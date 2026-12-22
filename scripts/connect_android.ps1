@@ -58,5 +58,5 @@ if ($lanIps) {
     Write-Host "  No active LAN IPv4 address found (check Wi-Fi connection)."
 }
 
-Write-Host "`nIf Wi-Fi is blocked by Windows Firewall, run PowerShell as Administrator:" -ForegroundColor DarkGray
-Write-Host '  New-NetFirewallRule -DisplayName "Surveillance Robot Bridge" -Direction Inbound -Protocol TCP -LocalPort 9090,8000,5050,5055 -Action Allow' -ForegroundColor DarkGray
+Write-Host "`nIf Wi-Fi is blocked (Windows or WSL2 Hyper-V Firewall), run PowerShell as Administrator once:" -ForegroundColor DarkGray
+Write-Host '  .\scripts\enable_lan_firewall.ps1' -ForegroundColor DarkGray

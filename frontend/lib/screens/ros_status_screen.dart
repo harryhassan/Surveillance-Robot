@@ -111,44 +111,48 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
                     icon: const Icon(Icons.refresh, size: 20),
                   ),
                 ]),
-                if (ips.isEmpty)
-                  const Text(
-                    'No active LAN IPv4 address detected yet. Tap refresh after connecting to Wi-Fi or starting the Web & Mobile Bridge (port 5055).',
-                  )
-                else ...[
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    ActionChip(
+                      avatar: const Icon(Icons.laptop, size: 16),
+                      label: const Text('This Laptop (Brave) · http://localhost:5055/'),
+                      onPressed: () => copyUrl('Local Web Dashboard', 'http://localhost:5055/'),
+                    ),
+                    for (final entry in ips)
+                      ActionChip(
+                        avatar: const Icon(Icons.copy, size: 16),
+                        label: Text('${entry.name}: ${entry.ip}'),
+                        onPressed: () => copyUrl(entry.name, entry.ip),
+                      ),
+                  ],
+                ),
+                if (primary != null) ...[
+                  const SizedBox(height: 10),
                   Wrap(
                     spacing: 8,
                     runSpacing: 6,
                     children: [
-                      for (final entry in ips)
+                      for (final (label, url) in [
+                        ('Same Wi-Fi Web', 'http://$primary:5055/'),
+                        ('ROSBridge WS', 'ws://$primary:9090'),
+                        ('Database API', 'http://$primary:8000/api'),
+                        ('AI Commander', 'http://$primary:5050'),
+                      ])
                         ActionChip(
-                          avatar: const Icon(Icons.copy, size: 16),
-                          label: Text('${entry.name}: ${entry.ip}'),
-                          onPressed: () => copyUrl(entry.name, entry.ip),
+                          avatar: const Icon(Icons.link, size: 16),
+                          label: Text('$label · $url'),
+                          onPressed: () => copyUrl(label, url),
                         ),
                     ],
                   ),
-                  if (primary != null) ...[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        for (final (label, url) in [
-                          ('Web Dashboard', 'http://$primary:5055/'),
-                          ('ROSBridge WS', 'ws://$primary:9090'),
-                          ('Database API', 'http://$primary:8000/api'),
-                          ('AI Commander', 'http://$primary:5050'),
-                        ])
-                          ActionChip(
-                            avatar: const Icon(Icons.link, size: 16),
-                            label: Text('$label · $url'),
-                            onPressed: () => copyUrl(label, url),
-                          ),
-                      ],
-                    ),
-                  ],
                 ],
+                const SizedBox(height: 8),
+                Text(
+                  'If the Wi-Fi IP times out on WSL2 mirrored networking, run .\\scripts\\enable_lan_firewall.ps1 once in Administrator PowerShell.',
+                  style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
+                ),
               ],
             ),
           ),
