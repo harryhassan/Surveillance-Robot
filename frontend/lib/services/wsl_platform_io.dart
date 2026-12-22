@@ -35,6 +35,49 @@ Future<({int code, String out})> runWslBash(
   return (code: await p.exitCode, out: out.toString());
 }
 
+Future<List<({String name, String ip})>> listLocalHostIps() async {
+  final out = <({String name, String ip})>[];
+  final seen = <String>{};
+  try {
+    final interfaces = await NetworkInterface.list(
+      type: InternetAddressType.IPv4,
+      includeLoopback: false,
+    );
+    for (final iface in interfaces) {
+      final n = iface.name.toLowerCase();
+      if (n.contains('wsl') || n.contains('loopback') || n.contains('vethernet')) {
+        continue;
+      }
+      for (final addr in iface.addresses) {
+        final ip = addr.address;
+        if (ip.startsWith('127.') ||
+            ip.startsWith('169.254.') ||
+            ip.startsWith('10.255.255.') ||
+            !seen.add(ip)) {
+          continue;
+        }
+        out.add((name: iface.name, ip: ip));
+      }
+    }
+  } catch (_) {
+    // Ignore interface enumeration errors on restricted platforms.
+  }
+  out.sort((a, b) {
+    int score(({String name, String ip}) e) {
+      if (e.name.toLowerCase().contains('wi-fi') ||
+          e.name.toLowerCase().contains('wifi') ||
+          e.ip.startsWith('192.168.')) {
+        return 0;
+      }
+      return 1;
+    }
+
+    final s = score(a).compareTo(score(b));
+    return s != 0 ? s : a.name.compareTo(b.name);
+  });
+  return out;
+}
+
 Future<LocalWslProcess> startWslProcess(
   String distro,
   String scriptPath,

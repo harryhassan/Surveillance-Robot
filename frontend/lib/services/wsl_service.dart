@@ -76,6 +76,8 @@ class WslService {
   String? _statusWsUrl;
 
   final ValueNotifier<bool> startAllRunning = ValueNotifier(false);
+  final ValueNotifier<List<({String name, String ip})>> hostIps =
+      ValueNotifier(const []);
   bool _cancelStartAll = false;
   bool _scriptsDirty = true;
 
@@ -544,6 +546,42 @@ exit 0
         }
       });
     }
+    _applyHostIps(body['host_ips']);
+  }
+
+  void _applyHostIps(dynamic raw) {
+    if (raw is! List) return;
+    final parsed = <({String name, String ip})>[];
+    for (final item in raw) {
+      if (item is Map) {
+        final ip = '${item['ip'] ?? ''}'.trim();
+        final name = '${item['interface'] ?? item['name'] ?? 'LAN'}'.trim();
+        if (ip.isNotEmpty) parsed.add((name: name, ip: ip));
+      }
+    }
+    if (parsed.isNotEmpty) hostIps.value = parsed;
+  }
+
+  /// Detects all active LAN IPv4 addresses of the laptop hosting the robot stack.
+  Future<List<({String name, String ip})>> refreshHostIps() async {
+    if (debugNoProcesses) return hostIps.value;
+    if (isLocal) {
+      final list = await listLocalHostIps();
+      hostIps.value = list;
+      return list;
+    }
+    try {
+      final r = await http
+          .get(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/network'))
+          .timeout(const Duration(seconds: 4));
+      if (r.statusCode == 200) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        _applyHostIps(body['ips']);
+      }
+    } catch (_) {
+      // Bridge unreachable; keep last known list.
+    }
+    return hostIps.value;
   }
 
   Future<void> _remoteRefresh() async {

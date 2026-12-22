@@ -177,9 +177,58 @@ class SwitchMapRequest(BaseModel):
     gazebo_launch: Optional[str] = None
 
 
+def _detect_host_ips() -> List[Dict[str, str]]:
+    """Detect active non-loopback IPv4 LAN addresses visible from WSL."""
+    ips: List[Dict[str, str]] = []
+    seen = set()
+    try:
+        r = subprocess.run(
+            ["ip", "-4", "-o", "addr", "show"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+        for line in r.stdout.splitlines():
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            iface = parts[1]
+            if iface == "lo":
+                continue
+            ip = parts[3].split("/", 1)[0]
+            if (
+                ip.startswith("127.")
+                or ip.startswith("169.254.")
+                or ip.startswith("10.255.255.")
+                or ip in seen
+            ):
+                continue
+            seen.add(ip)
+            ips.append({"interface": iface, "ip": ip})
+    except Exception:
+        pass
+    # Prefer home/office Wi-Fi ranges (192.168.*) first.
+    ips.sort(key=lambda d: (0 if d["ip"].startswith("192.168.") else 1, d["interface"], d["ip"]))
+    return ips
+
+
 @app.get("/health")
 def health() -> Dict[str, bool]:
     return {"ok": True}
+
+
+@app.get("/network")
+def network() -> Dict[str, object]:
+    return {
+        "ips": _detect_host_ips(),
+        "ports": {
+            "web_bridge": 5055,
+            "rosbridge": 9090,
+            "db_api": 8000,
+            "ai_api": 5050,
+        },
+    }
 
 
 @app.get("/status")
@@ -188,6 +237,7 @@ def status() -> Dict[str, object]:
         "states": _read_status(),
         "map_yaml": _current_map_yaml(),
         "gazebo_launch": _current_gazebo_launch(),
+        "host_ips": _detect_host_ips(),
     }
 
 
@@ -322,6 +372,7 @@ async def ws_status(ws: WebSocket) -> None:
                 "states": await asyncio.to_thread(_read_status),
                 "map_yaml": await asyncio.to_thread(_current_map_yaml),
                 "gazebo_launch": await asyncio.to_thread(_current_gazebo_launch),
+                "host_ips": await asyncio.to_thread(_detect_host_ips),
             })
             if payload != last_payload:
                 await ws.send_text(payload)

@@ -17,6 +17,8 @@ Future<({int code, String out})> runWslBash(
   throw UnsupportedError('Local WSL commands are not available on Web.');
 }
 
+Future<List<({String name, String ip})>> listLocalHostIps() async => const [];
+
 Future<LocalWslProcess> startWslProcess(
   String distro,
   String scriptPath,

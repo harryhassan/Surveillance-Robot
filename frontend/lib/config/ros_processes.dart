@@ -153,8 +153,8 @@ List<RosProcessDef> buildRosProcesses(AppConfig c) {
           '-p output_map_prefix:="$outputPrefix" '
           '-p auto_explore_first_run:=${c.autoExploreFirstRun} '
           '-p pil:=${c.pilEnabled} '
-          '-p pil_transport:=ws '
-          '-p pil_ws_url:="${c.pilWsUrl}"',
+          '-p pil_transport:=ws'
+          '${c.pilWsUrl.trim().isNotEmpty ? ' -p pil_ws_url:="${c.pilWsUrl.trim()}"' : ''}',
       killPattern: 'auto_map_manager|auto_map_orchestrator|localization_launch|nav2_amcl/amcl|nav2_map_server/map_server|lifecycle_manager_localization|slam_toolbox|custom_nav\\.launch|bringup_gate_node|planner_node|smoother_node|tb3_mpc_controller|frontier_explorer_node',
       requiresPackage: 'custom_navigation',
       missingHint: 'built with AMCL and automatic mapping support',

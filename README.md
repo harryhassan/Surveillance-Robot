@@ -1,6 +1,8 @@
 # Surveillance Robot (Unified Repository)
 
-This repository combines the **Flutter desktop dashboard** (`frontend/`) and the **ROS 2 Jazzy + Gazebo Harmonic simulation/navigation/perception backend** (`tracker_bot/`) into a single project, with scripts to link and build the ROS 2 packages in WSL2 Ubuntu 24.04.
+This repository combines the **Flutter desktop, Android APK & Web dashboard** (`frontend/`) and the **ROS 2 Jazzy + Gazebo Harmonic simulation/navigation/perception backend** (`tracker_bot/`) into a single project, with scripts to link and build the ROS 2 packages in WSL2 Ubuntu 24.04.
+
+> **Complete Build & Run Guide (`.exe`, `.apk`, Web/Brave, Wi-Fi & Raspberry Pi WebSockets):** see [BUILD_AND_RUN_GUIDE.md](BUILD_AND_RUN_GUIDE.md).
 
 ## Repository Layout
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../config/ros_processes.dart';
 import '../services/rosbridge_service.dart';
 import '../services/dht11_service.dart';
@@ -23,6 +24,7 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
   void initState() {
     super.initState();
     mon.start();
+    WslService.instance.refreshHostIps();
   }
 
   @override
@@ -53,6 +55,8 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
         return ListView(padding: const EdgeInsets.all(12), children: [
           _summary(context),
           const SizedBox(height: 12),
+          _networkAccessCard(context),
+          const SizedBox(height: 12),
           _dhtSensorCard(context),
           const SizedBox(height: 12),
           if (c.maxWidth >= 1200)
@@ -70,6 +74,86 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
           _otherTopicsCard(context),
         ]);
       }),
+    );
+  }
+
+  Widget _networkAccessCard(BuildContext context) {
+    final wsl = WslService.instance;
+    return ValueListenableBuilder<List<({String name, String ip})>>(
+      valueListenable: wsl.hostIps,
+      builder: (context, ips, _) {
+        void copyUrl(String label, String url) {
+          Clipboard.setData(ClipboardData(text: url));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Copied $label: $url')),
+          );
+        }
+
+        final primary = ips.isNotEmpty ? ips.first.ip : null;
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  const Icon(Icons.lan),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Laptop Network & Parallel Access',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Refresh detected laptop IPs',
+                    onPressed: wsl.refreshHostIps,
+                    icon: const Icon(Icons.refresh, size: 20),
+                  ),
+                ]),
+                if (ips.isEmpty)
+                  const Text(
+                    'No active LAN IPv4 address detected yet. Tap refresh after connecting to Wi-Fi or starting the Web & Mobile Bridge (port 5055).',
+                  )
+                else ...[
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      for (final entry in ips)
+                        ActionChip(
+                          avatar: const Icon(Icons.copy, size: 16),
+                          label: Text('${entry.name}: ${entry.ip}'),
+                          onPressed: () => copyUrl(entry.name, entry.ip),
+                        ),
+                    ],
+                  ),
+                  if (primary != null) ...[
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final (label, url) in [
+                          ('Web Dashboard', 'http://$primary:5055/'),
+                          ('ROSBridge WS', 'ws://$primary:9090'),
+                          ('Database API', 'http://$primary:8000/api'),
+                          ('AI Commander', 'http://$primary:5050'),
+                        ])
+                          ActionChip(
+                            avatar: const Icon(Icons.link, size: 16),
+                            label: Text('$label · $url'),
+                            onPressed: () => copyUrl(label, url),
+                          ),
+                      ],
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 

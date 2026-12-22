@@ -205,7 +205,7 @@ class AutoMapOrchestratorNode(Node):
             f"map:={map_yaml}",
             f"params_file:={amcl_params}",
         ], log_path="/tmp/orch_loc.log")
-        self.nav_proc = self._spawn_ros([
+        nav_args = [
             "ros2", "launch", "custom_navigation", "custom_nav.launch.py",
             "use_sim_time:=true",
             f"controller_mode:={self.controller_mode}",
@@ -217,8 +217,10 @@ class AutoMapOrchestratorNode(Node):
             f"initial_yaw:={iyaw}",
             f"pil:={'true' if self.pil else 'false'}",
             f"pil_transport:={self.pil_transport}",
-            f"pil_ws_url:={self.pil_ws_url}",
-        ], log_path="/tmp/orch_nav.log")
+        ]
+        if self.pil_ws_url.strip():
+            nav_args.append(f"pil_ws_url:={self.pil_ws_url.strip()}")
+        self.nav_proc = self._spawn_ros(nav_args, log_path="/tmp/orch_nav.log")
 
     def _perform_handover(self) -> None:
         self.handover_in_progress = True

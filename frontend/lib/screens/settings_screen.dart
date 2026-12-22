@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../config/app_config.dart';
 import '../services/rosbridge_service.dart';
 import '../services/dht11_service.dart';
@@ -37,6 +38,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _upload = cfg.uploadLiveActivity;
   bool _saving = false;
   bool _findingPi = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WslService.instance.refreshHostIps();
+  }
 
   @override
   void dispose() {
@@ -200,6 +207,46 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             const SizedBox(height: 6),
                             const Text(
                               'Use the same Wi-Fi network (enter laptop IP) or USB with scripts/connect_android.ps1 (localhost). From any browser (Brave, Chrome, etc.) on the same Wi-Fi, open http://<laptop-ip>:5055/. Updates rosbridge, Database API, AI Commander, and Web & Mobile Bridge together.',
+                            ),
+                            ValueListenableBuilder<List<({String name, String ip})>>(
+                              valueListenable: WslService.instance.hostIps,
+                              builder: (context, ips, _) {
+                                if (ips.isEmpty) return const SizedBox.shrink();
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
+                                    children: [
+                                      const Text('Detected:', style: TextStyle(fontSize: 12)),
+                                      for (final entry in ips)
+                                        ActionChip(
+                                          avatar: const Icon(Icons.lan, size: 16),
+                                          label: Text('${entry.name}: ${entry.ip}'),
+                                          onPressed: () {
+                                            setState(() => _quickHost.text = entry.ip);
+                                            Clipboard.setData(
+                                              ClipboardData(text: 'http://${entry.ip}:5055/'),
+                                            );
+                                            ScaffoldMessenger.of(context).showSnackBar(
+                                              SnackBar(
+                                                content: Text(
+                                                  'Selected ${entry.ip} & copied Web URL http://${entry.ip}:5055/',
+                                                ),
+                                              ),
+                                            );
+                                          },
+                                        ),
+                                      IconButton(
+                                        tooltip: 'Refresh laptop IPs',
+                                        onPressed: WslService.instance.refreshHostIps,
+                                        icon: const Icon(Icons.refresh, size: 18),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
                             ),
                             const SizedBox(height: 10),
                             TextFormField(
