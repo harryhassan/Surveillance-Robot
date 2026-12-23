@@ -108,8 +108,8 @@
     }
     .metrics {
       display: grid;
-      grid-template-columns: repeat(8, minmax(66px, auto));
-      gap: 12px;
+      grid-template-columns: repeat(10, minmax(60px, auto));
+      gap: 10px;
       font-size: 12px;
     }
     .metric-label {
@@ -146,7 +146,7 @@
       <div class="title">
         <span id="ros-dot" class="dot"></span>
         <span id="ros-status">ROSBridge: connecting…</span>
-        <span style="color: var(--muted); font-weight: 400;">· Milestone 2 (Video + Drive)</span>
+        <span style="color: var(--muted); font-weight: 400;">· Milestone 3 (Video + Drive + Head Track)</span>
       </div>
       <div class="controls">
         <label for="topic-select" style="font-size:12px; color: var(--muted);">Camera:</label>
@@ -154,6 +154,7 @@
           <option value="/tb3_camera/image_raw/compressed" selected>/tb3_camera/image_raw/compressed</option>
           <option value="/camera/image_raw/compressed">/camera/image_raw/compressed</option>
         </select>
+        <button id="recenter-btn" type="button">Recenter Head (A)</button>
         <button id="enter-vr-btn" disabled>Checking WebXR…</button>
       </div>
     </div>
@@ -167,11 +168,13 @@
       <div><span class="metric-label">Deadman</span><span id="m-deadman" class="metric-val idle">HOLD GRIP</span></div>
       <div><span class="metric-label">Linear v</span><span id="m-lin" class="metric-val">0.00</span></div>
       <div><span class="metric-label">Angular ω</span><span id="m-ang" class="metric-val">0.00</span></div>
+      <div><span class="metric-label">Pan</span><span id="m-pan" class="metric-val">0°</span></div>
+      <div><span class="metric-label">Tilt</span><span id="m-tilt" class="metric-val">0°</span></div>
     </div>
   </div>
 
   <div class="status-line">
-    <span id="xr-hint">Hold Right Grip + Right Thumbstick to drive · Desktop test: hold Shift + WASD</span>
+    <span id="xr-hint">Hold Right Grip + Stick to drive · Move head to pan/tilt · Press A (or R) to recenter · Desktop: Shift+WASD drive, I/J/K/L look</span>
     <span id="ws-url">ws://localhost:9090</span>
   </div>
 

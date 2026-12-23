@@ -351,34 +351,53 @@
         </collision>
       </link>
 
-      <link name="camera_link">
+      <link name="camera_pan_link">
+        <pose>0.069 -0.047 0.115 0 0 0</pose>
         <inertial>
-          <pose>0.069 -0.047 0.107 0 0 0</pose>
+          <pose>0 0 0 0 0 0</pose>
           <inertia>
-            <ixx>0.001</ixx>
+            <ixx>0.0005</ixx>
             <ixy>0.000</ixy>
             <ixz>0.000</ixz>
-            <iyy>0.001</iyy>
+            <iyy>0.0005</iyy>
             <iyz>0.000</iyz>
-            <izz>0.001</izz>
+            <izz>0.0005</izz>
           </inertia>
-          <mass>0.035</mass>
+          <mass>0.015</mass>
         </inertial>
-        <collision name="collision">
-          <pose>0 0.047 -0.005 0 0 0</pose>
+      </link>
+
+      <link name="camera_link">
+        <inertial>
+          <pose>0 0 0 0 0 0</pose>
+          <inertia>
+            <ixx>0.0005</ixx>
+            <ixy>0.000</ixy>
+            <ixz>0.000</ixz>
+            <iyy>0.0005</iyy>
+            <iyz>0.000</iyz>
+            <izz>0.0005</izz>
+          </inertia>
+          <mass>0.025</mass>
+        </inertial>
+        <visual name="camera_head_visual">
+          <pose>0.005 0 0 0 0 0</pose>
           <geometry>
             <box>
-              <size>0.008 0.130 0.022</size>
+              <size>0.020 0.090 0.025</size>
             </box>
           </geometry>
-        </collision>
+          <material>
+            <diffuse>0.15 0.15 0.18 1</diffuse>
+          </material>
+        </visual>
 
-        <pose>0.069 -0.047 0.107 0 0 0</pose>
+        <pose>0.069 -0.047 0.125 0 0 0</pose>
 
         <sensor name="intel_realsense_r200_depth" type="depth">
           <always_on>1</always_on>
           <update_rate>5</update_rate>
-          <pose>0.064 -0.047 0.107 0 0 0</pose>
+          <pose>0.015 0 0 0 0 0</pose>
           <gz_frame_id>camera_depth_frame</gz_frame_id>
           <camera name="realsense_depth_camera">
             <horizontal_fov>1.047</horizontal_fov>
@@ -407,7 +426,7 @@
           <update_rate>25</update_rate>
           <visualize>true</visualize>
           <topic>/tb3_camera/image_raw</topic>
-          <pose>0.064 -0.047 0.107 0 0 0</pose>
+          <pose>0.015 0 0 0 0 0</pose>
           <gz_frame_id>camera_rgb_frame</gz_frame_id>
           <camera name="tb3_onboard_rgb">
             <horizontal_fov>1.047</horizontal_fov>
@@ -467,12 +486,37 @@
         </axis>
       </joint>
 
-      <joint name="camera_joint" type="fixed">
+      <joint name="camera_pan_joint" type="revolute">
         <parent>base_link</parent>
-        <child>camera_link</child>
-        <pose>0.064 -0.065 0.094 0 0 0</pose>
+        <child>camera_pan_link</child>
         <axis>
           <xyz>0 0 1</xyz>
+          <limit>
+            <lower>-1.57</lower>
+            <upper>1.57</upper>
+            <effort>1.5</effort>
+            <velocity>4.0</velocity>
+          </limit>
+          <dynamics>
+            <damping>0.02</damping>
+          </dynamics>
+        </axis>
+      </joint>
+
+      <joint name="camera_tilt_joint" type="revolute">
+        <parent>camera_pan_link</parent>
+        <child>camera_link</child>
+        <axis>
+          <xyz>0 1 0</xyz>
+          <limit>
+            <lower>-0.60</lower>
+            <upper>0.60</upper>
+            <effort>1.5</effort>
+            <velocity>4.0</velocity>
+          </limit>
+          <dynamics>
+            <damping>0.02</damping>
+          </dynamics>
         </axis>
       </joint>
 
@@ -505,8 +549,36 @@
         name="gz::sim::systems::JointStatePublisher">
         <joint_name>wheel_left_joint</joint_name>
         <joint_name>wheel_right_joint</joint_name>
+        <joint_name>camera_pan_joint</joint_name>
+        <joint_name>camera_tilt_joint</joint_name>
         <topic>$(arg namespace)/joint_states</topic>
         <update_rate>30</update_rate>
+      </plugin>
+
+      <plugin
+        filename="gz-sim-joint-position-controller-system"
+        name="gz::sim::systems::JointPositionController">
+        <joint_name>camera_pan_joint</joint_name>
+        <topic>/vr/camera_pan_cmd</topic>
+        <p_gain>1.0</p_gain>
+        <i_gain>0.0</i_gain>
+        <d_gain>0.08</d_gain>
+        <cmd_max>1.5</cmd_max>
+        <cmd_min>-1.5</cmd_min>
+        <initial_position>0.0</initial_position>
+      </plugin>
+
+      <plugin
+        filename="gz-sim-joint-position-controller-system"
+        name="gz::sim::systems::JointPositionController">
+        <joint_name>camera_tilt_joint</joint_name>
+        <topic>/vr/camera_tilt_cmd</topic>
+        <p_gain>0.8</p_gain>
+        <i_gain>0.0</i_gain>
+        <d_gain>0.06</d_gain>
+        <cmd_max>1.5</cmd_max>
+        <cmd_min>-1.5</cmd_min>
+        <initial_position>0.0</initial_position>
       </plugin>
 
     </model>

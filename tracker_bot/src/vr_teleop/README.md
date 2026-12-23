@@ -5,10 +5,10 @@ Add-on ROS 2 package for **Meta Quest 2 WebXR teleoperation** of the TurtleBot3 
 ## Status
 - **Milestone 1 (Done):** Live robot camera (`640×480 @ 25 FPS`, `queue_length: 1`, single-flight stale-frame dropping) rendered on a WebXR Three.js panel over USB `adb reverse` (`http://localhost:8088/` + `ws://localhost:9090`).
 - **Milestone 2 (Done):** Right controller thumbstick driving (`Y` linear, `X` angular, `0.1` deadzone, Waffle limits `±0.26 m/s`, `±1.82 rad/s`), right grip **deadman switch**, in-VR status bar, zero-on-release/exit/disconnect, and wall-clock **0.5 s ROS watchdog** (`vr_cmd_watchdog`).
-- **Milestone 3 (Planned):** Camera pan/tilt joints + `JointPositionController` + headset tracking + comfort panel from `/joint_states`.
+- **Milestone 3 (Done):** Revolute `camera_pan_joint` (`±1.57 rad`) & `camera_tilt_joint` (`±0.60 rad`) with Gazebo `JointPositionController`, bridged `/vr/camera_pan_cmd` & `/vr/camera_tilt_cmd`, `/joint_states` feedback, smoothed ≤30 Hz head tracking, **A-button recenter**, and comfort panel tracking actual camera orientation.
 - **Milestone 4 (Planned):** Latency tuning for Quadro P1000 (4 GB GPU) + final docs.
 
-## Quick Run (Milestones 1 & 2)
+## Quick Run (Milestones 1–3)
 
 ### 1. Start Simulation + ROSBridge (WSL2 `Ubuntu-24.04`)
 Use the Flutter Dashboard Launcher (**Start All**), or run directly:
@@ -26,12 +26,6 @@ source ~/surveillance_ros_ws/install/setup.bash
 export ROS_DOMAIN_ID=30
 ros2 launch vr_teleop vr_teleop.launch.py
 ```
-Launch arguments:
-- `web_port:=8088` — HTTP port for WebXR client
-- `rosbridge:=false` — set `true` only if `rosbridge_websocket` isn't already running
-- `watchdog_timeout:=0.5` — seconds without `/vr/cmd_vel` before auto-stop
-- `max_linear:=0.26` — TurtleBot3 Waffle linear speed limit (m/s)
-- `max_angular:=1.82` — TurtleBot3 Waffle angular speed limit (rad/s)
 
 ### 3. Forward Ports to Quest 2 over USB (Windows PowerShell)
 ```powershell
@@ -39,9 +33,9 @@ Launch arguments:
 ```
 
 ### 4. Controls
-| Mode | Deadman | Move / Turn |
-| :--- | :--- | :--- |
-| **Meta Quest 2** | Hold **Right Grip** (`buttons[1]`) | **Right Thumbstick** Y = forward/back, X = turn left/right |
-| **Desktop Preview** | Hold **Shift** | **WASD** or **Arrow Keys** |
+| Mode | Deadman | Drive | Camera Pan / Tilt | Recenter |
+| :--- | :--- | :--- | :--- | :--- |
+| **Meta Quest 2** | Hold **Right Grip** (`buttons[1]`) | **Right Thumbstick** | Move your **headset** (clamped & smoothed, ≤30 Hz) | **A button** (`buttons[4]`) |
+| **Desktop Preview** | Hold **Shift** | **WASD** / Arrows | **I / J / K / L** | **R** key or button |
 
-Releasing the grip, losing the controller, exiting VR, hiding the tab, or disconnecting sends an immediate zero `Twist`. If commands stop without an explicit zero, `vr_cmd_watchdog` sends one zero `Twist` to `/cmd_vel` after **0.5 s** (using wall-clock time so it still fires when Gazebo pauses) and then stays silent.
+The Three.js video panel rotates inside `panelPivot` using the camera's **actual** `camera_pan_joint` and `camera_tilt_joint` positions from `/joint_states` to reduce motion sickness. Exiting VR automatically sends `(0, 0)` to both `/vr/cmd_vel` and the pan/tilt camera joints.

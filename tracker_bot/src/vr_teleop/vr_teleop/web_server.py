@@ -64,7 +64,7 @@ def make_handler(web_dir: str, reported_port: int):
                     {
                         "ok": True,
                         "port": self.server.server_address[1] or reported_port,
-                        "milestone": 2,
+                        "milestone": 3,
                         "web_dir": web_dir,
                     }
                 ).encode("utf-8")
