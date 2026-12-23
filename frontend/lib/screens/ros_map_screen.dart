@@ -515,12 +515,29 @@ class _RosMapScreenState extends State<RosMapScreen> {
       _kv('Nav status', data.navStatus ?? '—'),
       _kv(
         'Planner',
-        data.piPlannerConnected && data.plannerEngine == 'pi_ws'
-            ? 'Raspberry Pi (PIL)${data.lastPlanElapsedSec != null ? ' · ${data.lastPlanElapsedSec!.toStringAsFixed(2)}s' : ''}'
-            : data.pilEnabled
-                ? 'Laptop fallback (Pi offline)'
-                : 'Laptop (Local A*)',
-        warn: data.pilEnabled && !data.piPlannerConnected,
+        !data.plannerInfoReceived
+            ? (AppConfig.instance.pilEnabled ? 'Pi (configured)' : 'Local A* (configured)')
+            : data.isRunningOnPi
+                ? 'Raspberry Pi (PIL)${data.lastPlanElapsedSec != null ? ' · ${data.lastPlanElapsedSec!.toStringAsFixed(2)}s' : ''}'
+                : data.isPiFallback
+                    ? 'Laptop fallback (Pi offline)'
+                    : 'Laptop (Local A*)${data.lastPlanElapsedSec != null ? ' · ${data.lastPlanElapsedSec!.toStringAsFixed(2)}s' : ''}',
+        warn: data.isPiFallback,
+      ),
+      const SizedBox(height: 6),
+      SegmentedButton<bool>(
+        style: const ButtonStyle(visualDensity: VisualDensity.compact),
+        segments: const [
+          ButtonSegment<bool>(value: true, icon: Icon(Icons.memory, size: 14), label: Text('Pi')),
+          ButtonSegment<bool>(value: false, icon: Icon(Icons.laptop, size: 14), label: Text('Local')),
+        ],
+        selected: {
+          data.plannerInfoReceived ? data.pilEnabled : AppConfig.instance.pilEnabled
+        },
+        onSelectionChanged: (sel) {
+          if (sel.isEmpty) return;
+          WslService.instance.switchPlannerMode(usePi: sel.first);
+        },
       ),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [

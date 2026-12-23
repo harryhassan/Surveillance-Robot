@@ -36,6 +36,10 @@
     "ros_drive": {
       "description": "Manual driving with keyboard/buttons and the robot camera",
       "aliases": ["drive", "driving", "manual", "teleop", "control", "joystick"]
+    },
+    "ros_pi": {
+      "description": "Raspberry Pi control panel: DHT11 temperature/humidity and live Pi vs local path planner switch",
+      "aliases": ["pi", "raspberry pi", "pil", "dht11", "temperature", "humidity", "planner"]
     }
   },
   "processes": {

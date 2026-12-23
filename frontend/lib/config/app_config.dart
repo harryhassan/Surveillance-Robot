@@ -115,6 +115,41 @@ class AppConfig extends ChangeNotifier {
     );
   }
 
+  /// Switches path planning between Raspberry Pi (PIL) and laptop local A*
+  /// while preserving the DHT11 stream and Pi host URL.
+  Future<void> setPlannerMode({required bool usePi, String? piIp}) async {
+    var host = (piIp ?? '').trim();
+    if (host.isEmpty) {
+      host = piHost;
+    } else {
+      host = host.replaceFirst(RegExp(r'^[a-zA-Z]+://'), '');
+      host = host.split('/').first.split(':').first.trim();
+    }
+    final nextDht = piSensorWsUrl.isNotEmpty
+        ? piSensorWsUrl
+        : (host.isNotEmpty ? 'ws://$host:8765' : '');
+    final nextPilUrl = host.isNotEmpty ? 'ws://$host:8766' : pilWsUrl;
+    await save(
+      rosbridgeUrl: rosbridgeUrl,
+      wslDistro: wslDistro,
+      linuxUser: linuxUser,
+      workspace: workspace,
+      mapYaml: mapYaml,
+      rosDomainId: rosDomainId,
+      gazeboLaunch: gazeboLaunch,
+      apiUrl: apiUrl,
+      uploadLiveActivity: uploadLiveActivity,
+      aiUrl: aiUrl,
+      remoteBridgeUrl: remoteBridgeUrl,
+      piSensorWsUrl: nextDht,
+      pilEnabled: usePi,
+      pilWsUrl: nextPilUrl,
+      mappingMode: mappingMode,
+      outputMapPrefix: outputMapPrefix,
+      autoExploreFirstRun: autoExploreFirstRun,
+    );
+  }
+
   /// Switches path planning back to laptop local A* while keeping optional DHT11 disabled.
   Future<void> disconnectPi({bool keepDht11 = false}) async {
     await save(

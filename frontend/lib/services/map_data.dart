@@ -56,6 +56,7 @@ class MapData extends ChangeNotifier {
   bool localizationReady = false;
 
   // Live /planner_info telemetry (Raspberry Pi PIL vs local laptop A*).
+  bool plannerInfoReceived = false;
   String plannerEngine = 'local_astar';
   bool pilEnabled = false;
   bool piPlannerConnected = false;
@@ -65,6 +66,14 @@ class MapData extends ChangeNotifier {
   int lastPlanTrajectoryPts = 0;
   bool lastPlanMapSent = false;
   String lastPlanError = '';
+
+  bool get isRunningOnPi =>
+      plannerInfoReceived &&
+      pilEnabled &&
+      piPlannerConnected &&
+      plannerEngine.startsWith('pi_');
+  bool get isPiFallback =>
+      plannerInfoReceived && pilEnabled && !piPlannerConnected;
 
   bool get canSendGoals => localizationReady && localizationState == 'localized';
 
@@ -322,6 +331,7 @@ class MapData extends ChangeNotifier {
     if (raw.isEmpty) return;
     final decoded = jsonDecode(raw);
     if (decoded is! Map) return;
+    plannerInfoReceived = true;
     plannerEngine = '${decoded['engine'] ?? 'local_astar'}';
     pilEnabled = decoded['pil_enabled'] == true;
     piPlannerConnected = decoded['pi_connected'] == true;
@@ -371,6 +381,23 @@ class MapData extends ChangeNotifier {
   bool sendExplorationCommand(String command) {
     if (!_ros.connected.value) return false;
     _ros.publish(Topics.explorationCommand.name, Topics.explorationCommand.type, {'data': command});
+    return true;
+  }
+
+  /// Publishes a live override command to `/planner_cmd` to switch between
+  /// Raspberry Pi (PIL) and laptop local A* without restarting AMCL.
+  bool sendPlannerMode({required bool usePi, String? wsUrl}) {
+    if (!_ros.connected.value) return false;
+    final payload = <String, dynamic>{
+      'mode': usePi ? 'pi' : 'local',
+      if (usePi && wsUrl != null && wsUrl.trim().isNotEmpty)
+        'ws_url': wsUrl.trim(),
+    };
+    _ros.publish(
+      Topics.plannerCommand.name,
+      Topics.plannerCommand.type,
+      {'data': jsonEncode(payload)},
+    );
     return true;
   }
 

@@ -8,6 +8,7 @@ import '../config/app_config.dart';
 import '../config/ros_processes.dart';
 import 'app_state.dart';
 import 'dht11_service.dart';
+import 'map_data.dart';
 import 'wsl_platform.dart';
 
 enum ProcState { stopped, starting, running, stopping, failed, external }
@@ -557,12 +558,16 @@ exit 0
     if (raw is! Map) return;
     final piIp = '${raw['pi_ip'] ?? ''}'.trim();
     final enabled = raw['enabled'] == true;
-    final targetDht = (enabled && piIp.isNotEmpty) ? 'ws://$piIp:8765' : '';
-    final targetPil = (enabled && piIp.isNotEmpty) ? 'ws://$piIp:8766' : '';
+    final dhtEnabled = raw.containsKey('dht_enabled')
+        ? raw['dht_enabled'] == true
+        : piIp.isNotEmpty;
+    final targetDht = (dhtEnabled && piIp.isNotEmpty) ? 'ws://$piIp:8765' : '';
+    final targetPil = piIp.isNotEmpty ? 'ws://$piIp:8766' : '';
+    final targetPilEnabled = enabled && piIp.isNotEmpty;
     final cfg = AppConfig.instance;
     if (cfg.piSensorWsUrl != targetDht ||
         cfg.pilWsUrl != targetPil ||
-        cfg.pilEnabled != enabled) {
+        cfg.pilEnabled != targetPilEnabled) {
       cfg.save(
         rosbridgeUrl: cfg.rosbridgeUrl,
         wslDistro: cfg.wslDistro,
@@ -576,7 +581,7 @@ exit 0
         aiUrl: cfg.aiUrl,
         remoteBridgeUrl: cfg.remoteBridgeUrl,
         piSensorWsUrl: targetDht,
-        pilEnabled: enabled,
+        pilEnabled: targetPilEnabled,
         pilWsUrl: targetPil,
         mappingMode: cfg.mappingMode,
         outputMapPrefix: cfg.outputMapPrefix,
@@ -587,24 +592,76 @@ exit 0
   }
 
   /// Applies Raspberry Pi IP/enable on the laptop remote bridge (port 5055)
-  /// so Desktop, Android APK, and Web stay synced and auto_map restarts.
+  /// so Desktop, Android APK, and Web stay synced. Restarts `auto_map` only
+  /// when [restart] is true (live switching uses `/planner_cmd`).
   Future<bool> applyPiConfigRemote({
     required String piIp,
     required bool enabled,
+    bool? dhtEnabled,
+    bool restart = false,
   }) async {
     if (debugNoProcesses) return false;
     try {
+      final body = <String, dynamic>{
+        'pi_ip': piIp.trim(),
+        'enabled': enabled,
+        'dht_enabled': ?dhtEnabled,
+        'restart': restart,
+      };
       final r = await http
           .post(
             Uri.parse('${AppConfig.instance.remoteBridgeUrl}/pi_config'),
             headers: const {'Content-Type': 'application/json'},
-            body: jsonEncode({'pi_ip': piIp.trim(), 'enabled': enabled}),
+            body: jsonEncode(body),
           )
           .timeout(const Duration(seconds: 6));
       return r.statusCode == 200;
     } catch (_) {
       return false;
     }
+  }
+
+  /// Switches the path planner between Raspberry Pi (PIL) and laptop local A*
+  /// immediately via `/planner_cmd` and persists the choice to config & bridge.
+  Future<bool> switchPlannerMode({
+    required bool usePi,
+    String? piIp,
+    bool restartAutoMap = false,
+  }) async {
+    var host = (piIp ?? '').trim();
+    if (host.isEmpty) {
+      host = AppConfig.instance.piHost;
+    } else {
+      host = host.replaceFirst(RegExp(r'^[a-zA-Z]+://'), '');
+      host = host.split('/').first.split(':').first.trim();
+    }
+    if (host.isEmpty) host = '10.227.101.108';
+
+    await AppConfig.instance.setPlannerMode(usePi: usePi, piIp: host);
+    Dht11Service.instance.configure(AppConfig.instance.piSensorWsUrl);
+
+    final sentLive = MapData.instance.sendPlannerMode(
+      usePi: usePi,
+      wsUrl: usePi && host.isNotEmpty ? 'ws://$host:8766' : null,
+    );
+
+    await applyPiConfigRemote(
+      piIp: host,
+      enabled: usePi,
+      dhtEnabled: AppConfig.instance.piSensorWsUrl.isNotEmpty,
+      restart: restartAutoMap,
+    );
+
+    if (restartAutoMap && isLocal && !debugNoProcesses) {
+      final st = state('auto_map').value;
+      if (st == ProcState.running ||
+          st == ProcState.starting ||
+          st == ProcState.external) {
+        await stop('auto_map');
+        await start('auto_map');
+      }
+    }
+    return sentLive;
   }
 
   /// Checks whether Raspberry Pi DHT11 (:8765) and Path Planner (:8766) are reachable.

@@ -45,6 +45,7 @@ class Topics {
       '/initialpose', 'geometry_msgs/msg/PoseWithCovarianceStamped');
   static const orchestratorCommand = RosTopic('/orchestrator_cmd', 'std_msgs/msg/String');
   static const explorationCommand = RosTopic('/exploration_cmd', 'std_msgs/msg/String');
+  static const plannerCommand = RosTopic('/planner_cmd', 'std_msgs/msg/String');
   /// Matches surveillance_sim/config/tb3_bridge.yaml.
   static const cmdVel = RosTopic('/cmd_vel', 'geometry_msgs/msg/Twist');
 }

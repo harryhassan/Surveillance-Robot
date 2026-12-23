@@ -3,11 +3,13 @@
 
 from __future__ import annotations
 
+import json
 from typing import Optional
 
 import rclpy
 from nav_msgs.msg import OccupancyGrid, Path
 from rclpy.node import Node
+from std_msgs.msg import String
 
 from custom_navigation.bspline_smoother import PathSmootherCore
 from custom_navigation.grid_map import GridMap
@@ -33,13 +35,28 @@ class PathSmootherNode(Node):
             corner_offset_m=float(self.get_parameter("corner_offset_m").value),
         )
         self.grid_map: Optional[GridMap] = None
+        self._pi_owns_smooth: bool = False
 
         latched = transient_local_qos(depth=1)
         self.smooth_pub = self.create_publisher(Path, "/smoothed_path", latched)
         self.create_subscription(Path, "/planned_path", self._path_cb, latched)
         self.create_subscription(OccupancyGrid, "/map", self._map_cb, latched)
+        self.create_subscription(String, "/planner_info", self._planner_info_cb, latched)
 
         self.get_logger().info("PathSmootherNode ready (/planned_path -> /smoothed_path)")
+
+    def _planner_info_cb(self, msg: String) -> None:
+        raw = msg.data.strip()
+        if not raw:
+            return
+        try:
+            data = json.loads(raw)
+            if isinstance(data, dict):
+                self._pi_owns_smooth = bool(data.get("pil_enabled")) and str(
+                    data.get("engine", "")
+                ).startswith("pi_")
+        except Exception:
+            pass
 
     def _map_cb(self, msg: OccupancyGrid) -> None:
         self.grid_map = GridMap.from_occupancy_data(
@@ -60,6 +77,8 @@ class PathSmootherNode(Node):
             empty.header.frame_id = self.map_frame
             empty.header.stamp = self.get_clock().now().to_msg()
             self.smooth_pub.publish(empty)
+            return
+        if self._pi_owns_smooth:
             return
 
         waypoints = [(float(p.pose.position.x), float(p.pose.position.y)) for p in msg.poses]

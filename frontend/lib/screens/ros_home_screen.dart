@@ -2,17 +2,19 @@ import 'package:flutter/material.dart';
 
 import '../services/app_navigation.dart';
 import '../services/map_data.dart';
+import '../services/wsl_service.dart';
 import '../widgets/connection_badge.dart';
 import 'ros_activity_log_screen.dart';
 import 'ros_camera_screen.dart';
 import 'ros_drive_screen.dart';
 import 'ros_launcher_screen.dart';
 import 'ros_map_screen.dart';
+import 'ros_pi_screen.dart';
 import 'ros_status_screen.dart';
 import 'ros_yolo_screen.dart';
 import 'settings_screen.dart';
 
-/// ROS2 Control section: 7 tabs. The selected tab follows [AppNavigation]
+/// ROS2 Control section: 8 tabs. The selected tab follows [AppNavigation]
 /// (so the AI Commander can switch it) and reports the user's choice back.
 class RosHomeScreen extends StatefulWidget {
   const RosHomeScreen({super.key});
@@ -34,6 +36,9 @@ class _RosHomeScreenState extends State<RosHomeScreen>
   void initState() {
     super.initState();
     MapData.instance.attach(); // keep ROS map/localization state available to AI actions on every tab
+    if (WslService.isRemote) {
+      WslService.instance.connectRemoteStatusStream();
+    }
     _tabs.addListener(_onTab);
     _nav.addListener(_onNav);
   }
@@ -61,6 +66,7 @@ class _RosHomeScreenState extends State<RosHomeScreen>
     Tab(icon: Icon(Icons.list_alt), text: 'Activity'),
     Tab(icon: Icon(Icons.monitor_heart), text: 'Status'),
     Tab(icon: Icon(Icons.gamepad), text: 'Drive'),
+    Tab(icon: Icon(Icons.memory), text: 'Pi'),
   ];
 
   @override
@@ -96,6 +102,7 @@ class _RosHomeScreenState extends State<RosHomeScreen>
           RosActivityLogScreen(),
           RosStatusScreen(),
           RosDriveScreen(),
+          RosPiScreen(),
         ],
       ),
     );

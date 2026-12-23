@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
@@ -147,6 +148,7 @@ class AutoMapOrchestratorNode(Node):
         self.create_subscription(String, "/exploration_status", self._exp_status_cb, latched)
         self.create_subscription(Bool, "/localization_ready", self._loc_ready_cb, latched)
         self.create_subscription(String, "/orchestrator_cmd", self._cmd_cb, 10)
+        self.create_subscription(String, "/planner_cmd", self._planner_cmd_cb, 10)
 
         self._publish_state("checking_map")
         mode, err = choose_initial_mode(
@@ -188,6 +190,38 @@ class AutoMapOrchestratorNode(Node):
         self.localization_ready = bool(msg.data)
         if self.localization_ready and self.active_mode == "starting_localization":
             self._publish_state("localized")
+
+    def _planner_cmd_cb(self, msg: String) -> None:
+        raw = msg.data.strip()
+        if not raw:
+            return
+        mode = ""
+        ws_url = ""
+        if raw.startswith("{"):
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    mode = str(data.get("mode", "")).strip().lower()
+                    ws_url = str(data.get("ws_url", "")).strip()
+            except Exception:
+                return
+        elif raw.lower().startswith("pi:"):
+            mode = "pi"
+            ws_url = raw.split(":", 1)[1].strip()
+        else:
+            mode = raw.lower()
+
+        if mode == "local":
+            self.pil = False
+            self.get_logger().info("Orchestrator updated next-launch planner -> local A*")
+        elif mode == "pi":
+            if ws_url:
+                self.pil_ws_url = ws_url
+            if self.pil_ws_url.strip():
+                self.pil = True
+                self.get_logger().info(
+                    f"Orchestrator updated next-launch planner -> Pi ({self.pil_ws_url})"
+                )
 
     def _cmd_cb(self, msg: String) -> None:
         raw = msg.data.strip()

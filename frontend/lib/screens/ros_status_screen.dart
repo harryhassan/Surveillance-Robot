@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../config/app_config.dart';
 import '../config/ros_processes.dart';
 import '../services/rosbridge_service.dart';
 import '../services/dht11_service.dart';
@@ -168,14 +169,21 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
 
   Widget _piPlannerCard(BuildContext context) {
     final map = MapData.instance;
+    final cfg = AppConfig.instance;
     return ListenableBuilder(
-      listenable: map,
+      listenable: Listenable.merge([map, cfg]),
       builder: (context, _) {
-        final (color, label) = map.piPlannerConnected && map.plannerEngine == 'pi_ws'
-            ? (Colors.green, 'Active · Pi-only (WebSocket)')
-            : map.pilEnabled
-                ? (Colors.orange, 'Pi offline · Laptop fallback')
-                : (Colors.grey, 'Laptop Local A*');
+        final (color, label) = !map.plannerInfoReceived
+            ? (
+                Colors.grey,
+                'Configured: ${cfg.pilEnabled ? 'Pi (PIL)' : 'Local A*'} (planner stopped)',
+              )
+            : map.isRunningOnPi
+                ? (Colors.green, 'Running on Raspberry Pi (PIL)')
+                : map.isPiFallback
+                    ? (Colors.orange, 'Pi offline · Laptop fallback')
+                    : (Colors.teal, 'Running on Laptop Local A*');
+        final selectedPi = map.plannerInfoReceived ? map.pilEnabled : cfg.pilEnabled;
         final elapsed = map.lastPlanElapsedSec == null
             ? '—'
             : '${map.lastPlanElapsedSec!.toStringAsFixed(2)} s';
@@ -185,19 +193,40 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(children: [
-                  const Icon(Icons.memory),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Raspberry Pi Path Planner (PIL)',
-                      style: Theme.of(context).textTheme.titleMedium,
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.memory),
+                      const SizedBox(width: 8),
+                      Text(
+                        'Raspberry Pi Path Planner (PIL)',
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
+                    ]),
+                    Row(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(Icons.circle, size: 12, color: color),
+                      const SizedBox(width: 6),
+                      Text(label, style: TextStyle(color: color)),
+                    ]),
+                    SegmentedButton<bool>(
+                      style: const ButtonStyle(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                      segments: const [
+                        ButtonSegment<bool>(value: true, label: Text('Pi')),
+                        ButtonSegment<bool>(value: false, label: Text('Local')),
+                      ],
+                      selected: {selectedPi},
+                      onSelectionChanged: (sel) {
+                        if (sel.isEmpty) return;
+                        WslService.instance.switchPlannerMode(usePi: sel.first);
+                      },
                     ),
-                  ),
-                  Icon(Icons.circle, size: 12, color: color),
-                  const SizedBox(width: 6),
-                  Text(label, style: TextStyle(color: color)),
-                ]),
+                  ],
+                ),
                 if (map.piPlannerUrl.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(

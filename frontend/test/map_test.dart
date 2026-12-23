@@ -146,6 +146,36 @@ void main() {
       expect(d.sendGoal(1, 1), isFalse);
       expect(d.goal, isNull);
     });
+
+    test('plannerInfo tracks Pi, fallback, and local states', () {
+      expect(d.plannerInfoReceived, isFalse);
+      expect(d.isRunningOnPi, isFalse);
+      expect(d.isPiFallback, isFalse);
+
+      d.onPlannerInfo({
+        'data':
+            '{"engine":"pi_ws","pil_enabled":true,"pi_connected":true,"ws_url":"ws://10.0.0.2:8766","last_elapsed_sec":4.2,"waypoints":4,"trajectory_pts":200,"map_sent":false,"last_error":""}'
+      });
+      expect(d.plannerInfoReceived, isTrue);
+      expect(d.isRunningOnPi, isTrue);
+      expect(d.isPiFallback, isFalse);
+      expect(d.lastPlanElapsedSec, closeTo(4.2, 1e-9));
+
+      d.onPlannerInfo({
+        'data':
+            '{"engine":"local_astar","pil_enabled":true,"pi_connected":false,"ws_url":"ws://10.0.0.2:8766","last_error":"Pi unreachable"}'
+      });
+      expect(d.isRunningOnPi, isFalse);
+      expect(d.isPiFallback, isTrue);
+
+      d.onPlannerInfo({
+        'data':
+            '{"engine":"local_astar","pil_enabled":false,"pi_connected":false,"ws_url":"","last_elapsed_sec":0.02,"waypoints":3,"trajectory_pts":0,"last_error":""}'
+      });
+      expect(d.isRunningOnPi, isFalse);
+      expect(d.isPiFallback, isFalse);
+      expect(d.sendPlannerMode(usePi: true), isFalse);
+    });
   });
 
   testWidgets('clicking the map: walls refused, free space sends a goal',

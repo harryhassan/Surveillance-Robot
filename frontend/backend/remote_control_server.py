@@ -233,21 +233,28 @@ class SwitchMapRequest(BaseModel):
 class PiConfigRequest(BaseModel):
     pi_ip: str = ""
     enabled: bool = True
+    dht_enabled: Optional[bool] = None
+    restart: bool = False
 
 
 def _read_pi_config() -> Dict[str, object]:
     if not PI_CONFIG_FILE.is_file():
-        return {"pi_ip": "10.227.101.108", "enabled": True}
+        return {"pi_ip": "10.227.101.108", "enabled": True, "dht_enabled": True}
     try:
         data = json.loads(PI_CONFIG_FILE.read_text(encoding="utf-8"))
         if isinstance(data, dict):
+            ip = str(data.get("pi_ip", "")).strip()
+            dht_enabled = (
+                bool(data["dht_enabled"]) if "dht_enabled" in data else bool(ip)
+            )
             return {
-                "pi_ip": str(data.get("pi_ip", "")).strip(),
+                "pi_ip": ip,
                 "enabled": bool(data.get("enabled", False)),
+                "dht_enabled": dht_enabled,
             }
     except Exception:
         pass
-    return {"pi_ip": "", "enabled": False}
+    return {"pi_ip": "", "enabled": False, "dht_enabled": False}
 
 
 def _check_tcp(host: str, port: int, timeout_sec: float = 1.5) -> bool:
@@ -264,7 +271,7 @@ def _update_script_pi(pi_ip: str, enabled: bool) -> None:
         return
     txt = auto_sh.read_text(encoding="utf-8")
     pil_val = "true" if (enabled and pi_ip) else "false"
-    ws_url = f"ws://{pi_ip}:8766" if (enabled and pi_ip) else ""
+    ws_url = f"ws://{pi_ip}:8766" if pi_ip else ""
 
     lines = []
     for line in txt.splitlines():
@@ -355,18 +362,20 @@ def set_pi_config(req: PiConfigRequest) -> Dict[str, object]:
     ip = req.pi_ip.strip()
     ip = re.sub(r"^[a-zA-Z]+://", "", ip).split("/")[0].split(":")[0].strip()
     enabled = bool(req.enabled and ip)
+    dht_enabled = bool(req.dht_enabled if req.dht_enabled is not None else bool(ip))
     PI_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
-    cfg = {"pi_ip": ip, "enabled": enabled}
+    cfg = {"pi_ip": ip, "enabled": enabled, "dht_enabled": dht_enabled}
     PI_CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
     _update_script_pi(ip, enabled)
 
-    def _restart_if_running() -> None:
-        with _op_lock:
-            if _read_status().get("auto_map"):
-                _stop_proc("auto_map")
-                _start_proc("auto_map", force=True)
+    if req.restart:
+        def _restart_if_running() -> None:
+            with _op_lock:
+                if _read_status().get("auto_map"):
+                    _stop_proc("auto_map")
+                    _start_proc("auto_map", force=True)
 
-    threading.Thread(target=_restart_if_running, daemon=True).start()
+        threading.Thread(target=_restart_if_running, daemon=True).start()
     return {"ok": True, "pi_config": cfg}
 
 

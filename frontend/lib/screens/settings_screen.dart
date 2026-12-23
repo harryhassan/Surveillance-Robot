@@ -144,7 +144,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (!mounted) return;
     setState(_fill);
     Dht11Service.instance.configure(cfg.piSensorWsUrl);
-    await WslService.instance.applyPiConfigRemote(piIp: cfg.piHost, enabled: true);
+    await WslService.instance.switchPlannerMode(usePi: true, piIp: cfg.piHost);
     await _testPi();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -162,7 +162,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _piHealth = null;
     });
     Dht11Service.instance.configure('');
-    await WslService.instance.applyPiConfigRemote(piIp: '', enabled: false);
+    await WslService.instance.applyPiConfigRemote(
+      piIp: '',
+      enabled: false,
+      dhtEnabled: false,
+      restart: false,
+    );
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Switched path planning back to laptop local A*.')),

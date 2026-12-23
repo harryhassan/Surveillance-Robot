@@ -131,6 +131,7 @@ class IAStarPlannerNode(Node):
         self.require_localized = bool(self.get_parameter("require_localized").value)
 
         self.pil_enabled = bool(self.get_parameter("pil_enabled").value)
+        self._launched_with_pil: bool = self.pil_enabled
         self.pil_transport = str(self.get_parameter("pil_transport").value).strip().lower()
         self.pil_ws_url = str(self.get_parameter("pil_ws_url").value).strip()
         self.pil_heuristic = str(self.get_parameter("pil_heuristic").value)
@@ -174,6 +175,7 @@ class IAStarPlannerNode(Node):
             clearance_margin_m=float(self.get_parameter("clearance_margin_m").value),
         )
         self.grid_map: Optional[GridMap] = None
+        self._last_map_msg: Optional[OccupancyGrid] = None
         self._latest_map_files: Optional[Tuple[bytes, bytes]] = None
         self.amcl_pose: Optional[Tuple[float, float, float]] = None
         self.odom_pose: Optional[Tuple[float, float, float]] = None
@@ -212,11 +214,12 @@ class IAStarPlannerNode(Node):
         self.create_subscription(Point, "/flutter_goal", self._point_goal_cb, 10)
         self.create_subscription(String, "/nav_status", self._nav_status_cb, 10)
         self.create_subscription(Bool, "/localization_ready", self._loc_ready_cb, latched)
+        self.create_subscription(String, "/planner_cmd", self._planner_cmd_cb, 10)
 
         if self.replan_interval_sec > 0.0:
             self.create_timer(self.replan_interval_sec, self._replan_timer_cb)
-        if isinstance(self.pil_client, PilWsClient):
-            self.create_timer(5.0, self._probe_pi_timer_cb)
+        self.create_timer(5.0, self._probe_pi_timer_cb)
+        if self.pil_enabled and isinstance(self.pil_client, PilWsClient):
             self._probe_pi_timer_cb()
         self._publish_planner_info()
 
@@ -253,7 +256,7 @@ class IAStarPlannerNode(Node):
         self.info_pub.publish(msg)
 
     def _probe_pi_timer_cb(self) -> None:
-        if not isinstance(self.pil_client, PilWsClient) or self._probe_busy:
+        if not self.pil_enabled or not isinstance(self.pil_client, PilWsClient) or self._probe_busy:
             return
         self._probe_busy = True
         client = self.pil_client
@@ -261,6 +264,8 @@ class IAStarPlannerNode(Node):
         def _worker() -> None:
             try:
                 ok = client.is_reachable(timeout_sec=1.2)
+                if not self.pil_enabled:
+                    return
                 self._pi_connected = ok
                 if ok:
                     self._active_engine = "pi_ws"
@@ -278,6 +283,75 @@ class IAStarPlannerNode(Node):
 
         threading.Thread(target=_worker, daemon=True).start()
 
+    def _planner_cmd_cb(self, msg: String) -> None:
+        raw = msg.data.strip()
+        if not raw:
+            return
+        mode = ""
+        ws_url = ""
+        if raw.startswith("{"):
+            try:
+                data = json.loads(raw)
+                if isinstance(data, dict):
+                    mode = str(data.get("mode", "")).strip().lower()
+                    ws_url = str(data.get("ws_url", "")).strip()
+            except Exception as exc:
+                self.get_logger().warn(f"[PIL] Invalid /planner_cmd JSON: {exc}")
+                return
+        elif raw.lower().startswith("pi:"):
+            mode = "pi"
+            ws_url = raw.split(":", 1)[1].strip()
+        else:
+            mode = raw.lower()
+
+        if mode == "local":
+            self.pil_enabled = False
+            self._active_engine = "local_astar"
+            self._last_error = ""
+            self.get_logger().info("[PIL] Runtime override -> Laptop Local A*")
+            self._publish_planner_info()
+            return
+
+        if mode == "pi":
+            target_url = ws_url or self.pil_ws_url
+            if not target_url:
+                self._last_error = "No Pi WebSocket URL configured"
+                self.get_logger().warn("[PIL] Runtime override to Pi ignored: no ws_url configured.")
+                self._publish_planner_info()
+                return
+            self.pil_ws_url = target_url
+            self.pil_transport = "ws"
+            self.pil_enabled = True
+            self.inflation_radius_m = self.pil_robot_radius_m + self.pil_safety_margin_m
+            if not isinstance(self.pil_client, PilWsClient) or self.pil_client.ws_url != target_url:
+                if self.pil_client is not None:
+                    try:
+                        self.pil_client.close()
+                    except Exception:
+                        pass
+                self.pil_client = PilWsClient(
+                    ws_url=target_url,
+                    output_dir=str(self.get_parameter("pil_output_dir").value),
+                    timeout_sec=float(self.get_parameter("pil_timeout_sec").value),
+                    cache_map=bool(self.get_parameter("pil_cache_map").value),
+                )
+            if self._latest_map_files is None and self._last_map_msg is not None:
+                m = self._last_map_msg
+                self._latest_map_files = occupancy_grid_to_map_files(
+                    m.data,
+                    width=m.info.width,
+                    height=m.info.height,
+                    resolution=m.info.resolution,
+                    origin_x=m.info.origin.position.x,
+                    origin_y=m.info.origin.position.y,
+                    occupied_thresh=self.occupied_thresh,
+                )
+            self._active_engine = "pi_ws"
+            self._last_error = ""
+            self.get_logger().info(f"[PIL] Runtime override -> Raspberry Pi WebSocket ({target_url})")
+            self._publish_planner_info()
+            self._probe_pi_timer_cb()
+
     def _nav_status_cb(self, msg: String) -> None:
         if msg.data == "reached":
             with self._pil_lock:
@@ -293,6 +367,7 @@ class IAStarPlannerNode(Node):
             self._plan_to(gx, gy)
 
     def _map_cb(self, msg: OccupancyGrid) -> None:
+        self._last_map_msg = msg
         self.grid_map = GridMap.from_occupancy_data(
             msg.data,
             width=msg.info.width,
@@ -389,6 +464,7 @@ class IAStarPlannerNode(Node):
         ty: float,
     ) -> None:
         self._publish_status("planning")
+        t0 = time.monotonic()
         raw_path = self.planner.plan_world(
             self.grid_map, (sx, sy), (tx, ty), snap_radius_cells=self.snap_radius
         )
@@ -413,8 +489,8 @@ class IAStarPlannerNode(Node):
             poses.append(make_pose_stamped(wx, wy, yaw, self.map_frame, now))
         path_msg.poses = poses
         self.path_pub.publish(path_msg)
-        # When pil:=true, smoother_node is not launched; publish local smooth path on fallback.
-        if self.pil_enabled:
+        # When launched with pil:=true, smoother_node is not running; publish local smooth path here.
+        if self._launched_with_pil:
             smoothed = self._local_smoother.smooth(pruned, grid_map=self.grid_map)
             smooth_msg = Path()
             smooth_msg.header.frame_id = self.map_frame
@@ -431,6 +507,9 @@ class IAStarPlannerNode(Node):
             ]
             self.smooth_pub.publish(smooth_msg)
             self._last_traj_pts = len(smoothed)
+        else:
+            self._last_traj_pts = 0
+        self._last_elapsed_sec = time.monotonic() - t0
         self._active_engine = "local_astar"
         self._last_waypoints = len(pruned)
         self._publish_planner_info()

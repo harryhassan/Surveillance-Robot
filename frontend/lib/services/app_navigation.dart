@@ -15,7 +15,7 @@ class AppNavigation extends ChangeNotifier {
   static const dbTabs = ['dashboard', 'activity_records'];
   static const rosTabs = [
     'ros_launcher', 'ros_camera', 'ros_yolo', 'ros_map',
-    'ros_activity', 'ros_status', 'ros_drive',
+    'ros_activity', 'ros_status', 'ros_drive', 'ros_pi',
   ];
   static const defaultRosTab = 6; // Drive
 
