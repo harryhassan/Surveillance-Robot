@@ -406,6 +406,8 @@ def main() -> int:
                     help="move an invalid start/goal to the nearest valid cell")
     ap.add_argument("--out-dir", default=os.path.join(here, "output"))
     ap.add_argument("--show", action="store_true", help="open an interactive plot window")
+    ap.add_argument("--no-plot", action="store_true",
+                    help="skip matplotlib PNG rendering for faster PIL response times")
     ap.add_argument("--uart-listen", action="store_true",
                     help="receive map files + command over UART, run pipeline, and send output back")
     ap.add_argument("--ws-listen", action="store_true",
@@ -453,7 +455,13 @@ def main() -> int:
     print(f"Smoothed path: {len(smooth):4d} points,    {path_length(smooth):.3f} m   ({note})")
 
     os.makedirs(args.out_dir, exist_ok=True)
-    save_plot(gm, found, smooth, os.path.join(args.out_dir, "astar_path.png"), args.show)
+    saved_items = ["raw_path.csv", "waypoints.csv", "smoothed_path.csv", "trajectory.csv"]
+    if not args.no_plot:
+        try:
+            save_plot(gm, found, smooth, os.path.join(args.out_dir, "astar_path.png"), args.show)
+            saved_items.insert(0, "astar_path.png")
+        except ImportError:
+            print("[warn] matplotlib not installed; skipping astar_path.png")
     for name, pts in (("raw_path", found.raw_xy), ("waypoints", found.waypoints_xy),
                       ("smoothed_path", smooth)):
         np.savetxt(os.path.join(args.out_dir, f"{name}.csv"), pts, delimiter=",",
@@ -463,8 +471,7 @@ def main() -> int:
     np.savetxt(os.path.join(args.out_dir, "trajectory.csv"),
                np.column_stack((smooth, headings(smooth))), delimiter=",",
                header="x,y,theta", comments="", fmt="%.4f")
-    print(f"Saved        : {args.out_dir}/ (astar_path.png, raw_path.csv, waypoints.csv, "
-          f"smoothed_path.csv, trajectory.csv)")
+    print(f"Saved        : {args.out_dir}/ ({', '.join(saved_items)})")
     return 0
 
 

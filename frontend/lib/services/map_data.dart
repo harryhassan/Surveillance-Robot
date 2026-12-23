@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import '../config/topics.dart';
@@ -53,6 +54,17 @@ class MapData extends ChangeNotifier {
   String? explorationStatus;
   Map<String, int>? _simClockStamp;
   bool localizationReady = false;
+
+  // Live /planner_info telemetry (Raspberry Pi PIL vs local laptop A*).
+  String plannerEngine = 'local_astar';
+  bool pilEnabled = false;
+  bool piPlannerConnected = false;
+  String piPlannerUrl = '';
+  double? lastPlanElapsedSec;
+  int lastPlanWaypoints = 0;
+  int lastPlanTrajectoryPts = 0;
+  bool lastPlanMapSent = false;
+  String lastPlanError = '';
 
   bool get canSendGoals => localizationReady && localizationState == 'localized';
 
@@ -156,6 +168,7 @@ class MapData extends ChangeNotifier {
       explorationStatus = '${m['data']}';
       notifyListeners();
     });
+    _sub(Topics.plannerInfo, 500, onPlannerInfo);
     _ensureMapRetryTimer();
   }
 
@@ -301,6 +314,24 @@ class MapData extends ChangeNotifier {
 
   void onNavStatus(Map<String, dynamic> m) {
     navStatus = '${m['data']}';
+    notifyListeners();
+  }
+
+  void onPlannerInfo(Map<String, dynamic> m) {
+    final raw = '${m['data'] ?? ''}'.trim();
+    if (raw.isEmpty) return;
+    final decoded = jsonDecode(raw);
+    if (decoded is! Map) return;
+    plannerEngine = '${decoded['engine'] ?? 'local_astar'}';
+    pilEnabled = decoded['pil_enabled'] == true;
+    piPlannerConnected = decoded['pi_connected'] == true;
+    piPlannerUrl = '${decoded['ws_url'] ?? ''}';
+    final elapsed = decoded['last_elapsed_sec'];
+    lastPlanElapsedSec = elapsed is num ? elapsed.toDouble() : null;
+    lastPlanWaypoints = (decoded['waypoints'] as num?)?.toInt() ?? 0;
+    lastPlanTrajectoryPts = (decoded['trajectory_pts'] as num?)?.toInt() ?? 0;
+    lastPlanMapSent = decoded['map_sent'] == true;
+    lastPlanError = '${decoded['last_error'] ?? ''}';
     notifyListeners();
   }
 

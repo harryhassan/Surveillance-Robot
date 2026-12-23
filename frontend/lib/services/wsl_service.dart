@@ -7,6 +7,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../config/app_config.dart';
 import '../config/ros_processes.dart';
 import 'app_state.dart';
+import 'dht11_service.dart';
 import 'wsl_platform.dart';
 
 enum ProcState { stopped, starting, running, stopping, failed, external }
@@ -549,6 +550,85 @@ exit 0
       });
     }
     _applyHostIps(body['host_ips']);
+    _applyPiConfig(body['pi_config']);
+  }
+
+  void _applyPiConfig(dynamic raw) {
+    if (raw is! Map) return;
+    final piIp = '${raw['pi_ip'] ?? ''}'.trim();
+    final enabled = raw['enabled'] == true;
+    final targetDht = (enabled && piIp.isNotEmpty) ? 'ws://$piIp:8765' : '';
+    final targetPil = (enabled && piIp.isNotEmpty) ? 'ws://$piIp:8766' : '';
+    final cfg = AppConfig.instance;
+    if (cfg.piSensorWsUrl != targetDht ||
+        cfg.pilWsUrl != targetPil ||
+        cfg.pilEnabled != enabled) {
+      cfg.save(
+        rosbridgeUrl: cfg.rosbridgeUrl,
+        wslDistro: cfg.wslDistro,
+        linuxUser: cfg.linuxUser,
+        workspace: cfg.workspace,
+        mapYaml: cfg.mapYaml,
+        rosDomainId: cfg.rosDomainId,
+        gazeboLaunch: cfg.gazeboLaunch,
+        apiUrl: cfg.apiUrl,
+        uploadLiveActivity: cfg.uploadLiveActivity,
+        aiUrl: cfg.aiUrl,
+        remoteBridgeUrl: cfg.remoteBridgeUrl,
+        piSensorWsUrl: targetDht,
+        pilEnabled: enabled,
+        pilWsUrl: targetPil,
+        mappingMode: cfg.mappingMode,
+        outputMapPrefix: cfg.outputMapPrefix,
+        autoExploreFirstRun: cfg.autoExploreFirstRun,
+      );
+      Dht11Service.instance.configure(targetDht);
+    }
+  }
+
+  /// Applies Raspberry Pi IP/enable on the laptop remote bridge (port 5055)
+  /// so Desktop, Android APK, and Web stay synced and auto_map restarts.
+  Future<bool> applyPiConfigRemote({
+    required String piIp,
+    required bool enabled,
+  }) async {
+    if (debugNoProcesses) return false;
+    try {
+      final r = await http
+          .post(
+            Uri.parse('${AppConfig.instance.remoteBridgeUrl}/pi_config'),
+            headers: const {'Content-Type': 'application/json'},
+            body: jsonEncode({'pi_ip': piIp.trim(), 'enabled': enabled}),
+          )
+          .timeout(const Duration(seconds: 6));
+      return r.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Checks whether Raspberry Pi DHT11 (:8765) and Path Planner (:8766) are reachable.
+  Future<({bool dht11, bool pil})?> checkPiHealth(String rawIp) async {
+    var ip = rawIp.trim();
+    ip = ip.replaceFirst(RegExp(r'^[a-zA-Z]+://'), '').split('/').first.split(':').first.trim();
+    if (ip.isEmpty) return null;
+    if (isLocal && !debugNoProcesses) {
+      final results = await Future.wait([
+        checkTcpPort(ip, 8765),
+        checkTcpPort(ip, 8766),
+      ]);
+      return (dht11: results[0], pil: results[1]);
+    }
+    try {
+      final r = await http
+          .get(Uri.parse('${AppConfig.instance.remoteBridgeUrl}/pi_health?ip=$ip'))
+          .timeout(const Duration(seconds: 5));
+      if (r.statusCode == 200) {
+        final body = jsonDecode(r.body) as Map<String, dynamic>;
+        return (dht11: body['dht11'] == true, pil: body['pil'] == true);
+      }
+    } catch (_) {}
+    return null;
   }
 
   void _applyHostIps(dynamic raw) {

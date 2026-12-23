@@ -12,9 +12,11 @@ import hashlib
 import json
 import os
 import shutil
+import socket
 import threading
 import time
 from typing import Optional, Tuple
+from urllib.parse import urlparse
 
 from custom_navigation.pil_uart_client import (
     PilPlanError,
@@ -58,6 +60,21 @@ class PilWsClient:
     def close(self) -> None:
         with self._lock:
             self._reset_sock()
+
+    def is_reachable(self, timeout_sec: float = 1.5) -> bool:
+        """Fast TCP check to verify the Raspberry Pi WebSocket server is listening."""
+        if not self.ws_url:
+            return False
+        try:
+            parsed = urlparse(self.ws_url)
+            host = parsed.hostname
+            if not host:
+                return False
+            port = parsed.port or (443 if parsed.scheme == "wss" else 80)
+            with socket.create_connection((host, port), timeout=timeout_sec):
+                return True
+        except OSError:
+            return False
 
     def _reset_sock(self) -> None:
         if self._sock is not None:
@@ -103,7 +120,8 @@ class PilWsClient:
             f"--robot-radius {robot_radius_m:.4f} "
             f"--safety-margin {safety_margin_m:.4f} "
             f"--heuristic {heuristic} "
-            f"--smoother {smoother}"
+            f"--smoother {smoother} "
+            f"--no-plot"
         )
         if snap:
             cmd += " --snap"

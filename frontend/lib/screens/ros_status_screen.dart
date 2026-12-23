@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import '../config/ros_processes.dart';
 import '../services/rosbridge_service.dart';
 import '../services/dht11_service.dart';
+import '../services/map_data.dart';
 import '../services/topic_monitor.dart';
 import '../services/wsl_service.dart';
 import '../utils/activity_style.dart';
@@ -24,11 +25,13 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
   void initState() {
     super.initState();
     mon.start();
+    MapData.instance.attach();
     WslService.instance.refreshHostIps();
   }
 
   @override
   void dispose() {
+    MapData.instance.detach();
     mon.dispose();
     super.dispose();
   }
@@ -58,6 +61,8 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
           _networkAccessCard(context),
           const SizedBox(height: 12),
           _dhtSensorCard(context),
+          const SizedBox(height: 12),
+          _piPlannerCard(context),
           const SizedBox(height: 12),
           if (c.maxWidth >= 1200)
             Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -153,6 +158,70 @@ class _RosStatusScreenState extends State<RosStatusScreen> {
                   'If the Wi-Fi IP times out on WSL2 mirrored networking, run .\\scripts\\enable_lan_firewall.ps1 once in Administrator PowerShell.',
                   style: TextStyle(fontSize: 12, color: Theme.of(context).colorScheme.outline),
                 ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _piPlannerCard(BuildContext context) {
+    final map = MapData.instance;
+    return ListenableBuilder(
+      listenable: map,
+      builder: (context, _) {
+        final (color, label) = map.piPlannerConnected && map.plannerEngine == 'pi_ws'
+            ? (Colors.green, 'Active · Pi-only (WebSocket)')
+            : map.pilEnabled
+                ? (Colors.orange, 'Pi offline · Laptop fallback')
+                : (Colors.grey, 'Laptop Local A*');
+        final elapsed = map.lastPlanElapsedSec == null
+            ? '—'
+            : '${map.lastPlanElapsedSec!.toStringAsFixed(2)} s';
+        return Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(children: [
+                  const Icon(Icons.memory),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Raspberry Pi Path Planner (PIL)',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+                  Icon(Icons.circle, size: 12, color: color),
+                  const SizedBox(width: 6),
+                  Text(label, style: TextStyle(color: color)),
+                ]),
+                if (map.piPlannerUrl.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    map.piPlannerUrl,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Theme.of(context).colorScheme.outline,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+                Wrap(spacing: 28, runSpacing: 8, children: [
+                  _sensorValue('Last plan time', elapsed),
+                  _sensorValue('Waypoints', '${map.lastPlanWaypoints}'),
+                  _sensorValue('Trajectory pts', '${map.lastPlanTrajectoryPts}'),
+                ]),
+                if (map.lastPlanError.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      map.lastPlanError,
+                      style: const TextStyle(fontSize: 12, color: Colors.orange),
+                    ),
+                  ),
               ],
             ),
           ),

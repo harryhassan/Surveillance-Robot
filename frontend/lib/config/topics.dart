@@ -36,6 +36,7 @@ class Topics {
   static const localizationReady = RosTopic('/localization_ready', 'std_msgs/msg/Bool');
   static const localizationError = RosTopic('/localization_error', 'std_msgs/msg/String');
   static const explorationStatus = RosTopic('/exploration_status', 'std_msgs/msg/String');
+  static const plannerInfo = RosTopic('/planner_info', 'std_msgs/msg/String');
 
   // ---- Outgoing (app -> ROS) ----
   static const goalPose =

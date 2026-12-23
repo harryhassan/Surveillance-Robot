@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import re
+import socket
 import subprocess
 import threading
 import time
@@ -24,6 +25,7 @@ from pydantic import BaseModel
 
 LAUNCHER_DIR = pathlib.Path.home() / "ros2_launcher"
 MAPS_DIR = pathlib.Path.home() / "maps"
+PI_CONFIG_FILE = pathlib.Path.home() / ".config" / "surveillance" / "pi_config.json"
 KEY_RE = re.compile(r"^[a-z0-9_]+$")
 
 WEB_DIR_CANDIDATES = [
@@ -228,6 +230,54 @@ class SwitchMapRequest(BaseModel):
     gazebo_launch: Optional[str] = None
 
 
+class PiConfigRequest(BaseModel):
+    pi_ip: str = ""
+    enabled: bool = True
+
+
+def _read_pi_config() -> Dict[str, object]:
+    if not PI_CONFIG_FILE.is_file():
+        return {"pi_ip": "10.227.101.108", "enabled": True}
+    try:
+        data = json.loads(PI_CONFIG_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {
+                "pi_ip": str(data.get("pi_ip", "")).strip(),
+                "enabled": bool(data.get("enabled", False)),
+            }
+    except Exception:
+        pass
+    return {"pi_ip": "", "enabled": False}
+
+
+def _check_tcp(host: str, port: int, timeout_sec: float = 1.5) -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=timeout_sec):
+            return True
+    except OSError:
+        return False
+
+
+def _update_script_pi(pi_ip: str, enabled: bool) -> None:
+    auto_sh = LAUNCHER_DIR / "auto_map.sh"
+    if not auto_sh.is_file():
+        return
+    txt = auto_sh.read_text(encoding="utf-8")
+    pil_val = "true" if (enabled and pi_ip) else "false"
+    ws_url = f"ws://{pi_ip}:8766" if (enabled and pi_ip) else ""
+
+    lines = []
+    for line in txt.splitlines():
+        if line.startswith("exec ros2 run custom_navigation auto_map_manager"):
+            line = re.sub(r"-p pil:=(true|false)", f"-p pil:={pil_val}", line)
+            line = re.sub(r'\s+-p pil_ws_url:="[^"]*"', "", line)
+            line = re.sub(r"\s+-p pil_ws_url:=\S+", "", line)
+            if ws_url:
+                line = f'{line} -p pil_ws_url:="{ws_url}"'
+        lines.append(line)
+    auto_sh.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def _detect_host_ips() -> List[Dict[str, str]]:
     """Detect active non-loopback IPv4 LAN addresses visible from WSL (cached 10s)."""
     global _ips_cache_time, _ips_cache
@@ -288,6 +338,38 @@ def network() -> Dict[str, object]:
     }
 
 
+@app.get("/pi_health")
+def pi_health(ip: str = "") -> Dict[str, object]:
+    target = ip.strip() or str(_read_pi_config().get("pi_ip", "")).strip()
+    if not target:
+        return {"ip": "", "dht11": False, "pil": False}
+    return {
+        "ip": target,
+        "dht11": _check_tcp(target, 8765),
+        "pil": _check_tcp(target, 8766),
+    }
+
+
+@app.post("/pi_config")
+def set_pi_config(req: PiConfigRequest) -> Dict[str, object]:
+    ip = req.pi_ip.strip()
+    ip = re.sub(r"^[a-zA-Z]+://", "", ip).split("/")[0].split(":")[0].strip()
+    enabled = bool(req.enabled and ip)
+    PI_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+    cfg = {"pi_ip": ip, "enabled": enabled}
+    PI_CONFIG_FILE.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
+    _update_script_pi(ip, enabled)
+
+    def _restart_if_running() -> None:
+        with _op_lock:
+            if _read_status().get("auto_map"):
+                _stop_proc("auto_map")
+                _start_proc("auto_map", force=True)
+
+    threading.Thread(target=_restart_if_running, daemon=True).start()
+    return {"ok": True, "pi_config": cfg}
+
+
 @app.get("/status")
 def status() -> Dict[str, object]:
     return {
@@ -295,6 +377,7 @@ def status() -> Dict[str, object]:
         "map_yaml": _current_map_yaml(),
         "gazebo_launch": _current_gazebo_launch(),
         "host_ips": _detect_host_ips(),
+        "pi_config": _read_pi_config(),
     }
 
 
@@ -430,6 +513,7 @@ async def ws_status(ws: WebSocket) -> None:
                 "map_yaml": await asyncio.to_thread(_current_map_yaml),
                 "gazebo_launch": await asyncio.to_thread(_current_gazebo_launch),
                 "host_ips": await asyncio.to_thread(_detect_host_ips),
+                "pi_config": await asyncio.to_thread(_read_pi_config),
             })
             if payload != last_payload:
                 await ws.send_text(payload)

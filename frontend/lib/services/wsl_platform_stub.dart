@@ -19,6 +19,8 @@ Future<({int code, String out})> runWslBash(
 
 Future<List<({String name, String ip})>> listLocalHostIps() async => const [];
 
+Future<bool> checkTcpPort(String host, int port, {int timeoutMs = 1500}) async => false;
+
 Future<LocalWslProcess> startWslProcess(
   String distro,
   String scriptPath,

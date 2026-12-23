@@ -9,7 +9,7 @@ class AppConfig extends ChangeNotifier {
 
   static const defaults = <String, String>{
     _kUrl: 'ws://localhost:9090',
-    _kPiSensorUrl: '',
+    _kPiSensorUrl: 'ws://10.227.101.108:8765',
     _kDistro: 'Ubuntu-24.04',
     _kUser: 'harry',
     _kWorkspace: '/home/harry/surveillance_ros_ws',
@@ -23,8 +23,8 @@ class AppConfig extends ChangeNotifier {
     _kUpload: 'true',
     _kAi: 'http://localhost:5050',
     _kRemoteBridge: 'http://localhost:5055',
-    _kPilEnabled: 'false',
-    _kPilWsUrl: '',
+    _kPilEnabled: 'true',
+    _kPilWsUrl: 'ws://10.227.101.108:8766',
   };
 
   static const _kUrl = 'rosbridge_url';
@@ -78,6 +78,65 @@ class AppConfig extends ChangeNotifier {
 
   /// WebSocket URL for Raspberry Pi 3 PIL server (e.g. ws://192.168.1.50:8766).
   String get pilWsUrl => _values[_kPilWsUrl]!.trim();
+
+  /// Host/IP of the configured Raspberry Pi (from PIL or DHT11 URL).
+  String get piHost {
+    for (final raw in [pilWsUrl, piSensorWsUrl]) {
+      final h = Uri.tryParse(raw)?.host ?? '';
+      if (h.isNotEmpty) return h;
+    }
+    return '';
+  }
+
+  /// Configures BOTH DHT11 (:8765) and Path Planning PIL (:8766) from a single Pi IP.
+  Future<void> applyPiIp(String rawIp, {bool enabled = true}) async {
+    var host = rawIp.trim();
+    host = host.replaceFirst(RegExp(r'^[a-zA-Z]+://'), '');
+    host = host.split('/').first.split(':').first.trim();
+    if (host.isEmpty) return;
+    await save(
+      rosbridgeUrl: rosbridgeUrl,
+      wslDistro: wslDistro,
+      linuxUser: linuxUser,
+      workspace: workspace,
+      mapYaml: mapYaml,
+      rosDomainId: rosDomainId,
+      gazeboLaunch: gazeboLaunch,
+      apiUrl: apiUrl,
+      uploadLiveActivity: uploadLiveActivity,
+      aiUrl: aiUrl,
+      remoteBridgeUrl: remoteBridgeUrl,
+      piSensorWsUrl: 'ws://$host:8765',
+      pilEnabled: enabled,
+      pilWsUrl: 'ws://$host:8766',
+      mappingMode: mappingMode,
+      outputMapPrefix: outputMapPrefix,
+      autoExploreFirstRun: autoExploreFirstRun,
+    );
+  }
+
+  /// Switches path planning back to laptop local A* while keeping optional DHT11 disabled.
+  Future<void> disconnectPi({bool keepDht11 = false}) async {
+    await save(
+      rosbridgeUrl: rosbridgeUrl,
+      wslDistro: wslDistro,
+      linuxUser: linuxUser,
+      workspace: workspace,
+      mapYaml: mapYaml,
+      rosDomainId: rosDomainId,
+      gazeboLaunch: gazeboLaunch,
+      apiUrl: apiUrl,
+      uploadLiveActivity: uploadLiveActivity,
+      aiUrl: aiUrl,
+      remoteBridgeUrl: remoteBridgeUrl,
+      piSensorWsUrl: keepDht11 ? piSensorWsUrl : '',
+      pilEnabled: false,
+      pilWsUrl: '',
+      mappingMode: mappingMode,
+      outputMapPrefix: outputMapPrefix,
+      autoExploreFirstRun: autoExploreFirstRun,
+    );
+  }
 
   Future<void> load() async {
     final prefs = await SharedPreferences.getInstance();

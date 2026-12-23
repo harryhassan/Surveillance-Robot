@@ -31,6 +31,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       text: Uri.tryParse(cfg.rosbridgeUrl)?.host ?? 'localhost');
   late final _piSensor = TextEditingController(text: cfg.piSensorWsUrl);
   late final _pilWsUrl = TextEditingController(text: cfg.pilWsUrl);
+  late final _quickPiIp = TextEditingController(
+      text: cfg.piHost.isNotEmpty ? cfg.piHost : '10.227.101.108');
   late final _outputMap = TextEditingController(text: cfg.outputMapPrefix);
   late bool _pilEnabled = cfg.pilEnabled;
   late String _mappingMode = cfg.mappingMode;
@@ -38,6 +40,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late bool _upload = cfg.uploadLiveActivity;
   bool _saving = false;
   bool _findingPi = false;
+  bool _testingPi = false;
+  ({bool dht11, bool pil})? _piHealth;
 
   @override
   void initState() {
@@ -47,7 +51,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   @override
   void dispose() {
-    for (final c in [_url, _distro, _user, _ws, _map, _domain, _gazebo, _api, _ai, _remoteBridge, _quickHost, _piSensor, _pilWsUrl, _outputMap]) {
+    for (final c in [_url, _distro, _user, _ws, _map, _domain, _gazebo, _api, _ai, _remoteBridge, _quickHost, _piSensor, _pilWsUrl, _quickPiIp, _outputMap]) {
       c.dispose();
     }
     super.dispose();
@@ -67,6 +71,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _quickHost.text = Uri.tryParse(cfg.rosbridgeUrl)?.host ?? 'localhost';
     _piSensor.text = cfg.piSensorWsUrl;
     _pilWsUrl.text = cfg.pilWsUrl;
+    _quickPiIp.text = cfg.piHost;
     _pilEnabled = cfg.pilEnabled;
     _outputMap.text = cfg.outputMapPrefix;
     _mappingMode = cfg.mappingMode;
@@ -132,6 +137,50 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
+  Future<void> _connectPi() async {
+    final ip = _quickPiIp.text.trim();
+    if (ip.isEmpty) return;
+    await cfg.applyPiIp(ip, enabled: true);
+    if (!mounted) return;
+    setState(_fill);
+    Dht11Service.instance.configure(cfg.piSensorWsUrl);
+    await WslService.instance.applyPiConfigRemote(piIp: cfg.piHost, enabled: true);
+    await _testPi();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Connected Raspberry Pi ${cfg.piHost} (DHT11 :8765 + Path Planner :8766).'),
+      ),
+    );
+  }
+
+  Future<void> _disconnectPi() async {
+    await cfg.disconnectPi();
+    if (!mounted) return;
+    setState(() {
+      _fill();
+      _piHealth = null;
+    });
+    Dht11Service.instance.configure('');
+    await WslService.instance.applyPiConfigRemote(piIp: '', enabled: false);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Switched path planning back to laptop local A*.')),
+    );
+  }
+
+  Future<void> _testPi() async {
+    final ip = _quickPiIp.text.trim();
+    if (ip.isEmpty) return;
+    setState(() => _testingPi = true);
+    try {
+      final res = await WslService.instance.checkPiHealth(ip);
+      if (mounted) setState(() => _piHealth = res);
+    } finally {
+      if (mounted) setState(() => _testingPi = false);
+    }
+  }
+
   Future<void> _findPi() async {
     setState(() => _findingPi = true);
     try {
@@ -146,11 +195,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
         );
         return;
       }
+      _quickPiIp.text = result.ip!;
       _piSensor.text = 'ws://${result.ip}:8765';
+      _pilWsUrl.text = 'ws://${result.ip}:8766';
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Found Pi at ${result.ip}. Review the URL, then tap Save to connect.',
+            'Found Pi at ${result.ip}. Tap Connect Pi to enable DHT11 + Path Planning.',
           ),
         ),
       );
@@ -271,6 +322,88 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                 label: const Text('Use USB (localhost)'),
                               ),
                             ]),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 18),
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text('Connect Raspberry Pi (DHT11 + Path Planning)',
+                                style: Theme.of(context).textTheme.titleMedium),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Enter one Raspberry Pi IP to enable BOTH live DHT11 readings (:8765) and Pi-only A* + spline path planning (:8766) across Desktop, Android APK, and Web.',
+                            ),
+                            const SizedBox(height: 10),
+                            TextFormField(
+                              controller: _quickPiIp,
+                              decoration: const InputDecoration(
+                                labelText: 'Raspberry Pi IP',
+                                hintText: '10.227.101.108',
+                                isDense: true,
+                                border: OutlineInputBorder(),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                            Wrap(spacing: 8, runSpacing: 8, children: [
+                              FilledButton.icon(
+                                onPressed: _connectPi,
+                                icon: const Icon(Icons.memory),
+                                label: const Text('Connect Pi'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _disconnectPi,
+                                icon: const Icon(Icons.laptop),
+                                label: const Text('Use Laptop Only'),
+                              ),
+                              OutlinedButton.icon(
+                                onPressed: _testingPi ? null : _testPi,
+                                icon: _testingPi
+                                    ? const SizedBox.square(
+                                        dimension: 16,
+                                        child: CircularProgressIndicator(strokeWidth: 2),
+                                      )
+                                    : const Icon(Icons.network_check),
+                                label: const Text('Test Pi'),
+                              ),
+                              if (WslService.isLocal)
+                                OutlinedButton.icon(
+                                  onPressed: _findingPi ? null : _findPi,
+                                  icon: _findingPi
+                                      ? const SizedBox.square(
+                                          dimension: 16,
+                                          child: CircularProgressIndicator(strokeWidth: 2),
+                                        )
+                                      : const Icon(Icons.wifi_find),
+                                  label: Text(_findingPi ? 'Finding…' : 'Find Pi'),
+                                ),
+                            ]),
+                            if (_piHealth != null) ...[
+                              const SizedBox(height: 10),
+                              Wrap(spacing: 8, runSpacing: 6, children: [
+                                Chip(
+                                  avatar: Icon(
+                                    _piHealth!.dht11 ? Icons.check_circle : Icons.error,
+                                    size: 16,
+                                    color: _piHealth!.dht11 ? Colors.green : Colors.red,
+                                  ),
+                                  label: Text('DHT11 (:8765) ${_piHealth!.dht11 ? 'Online' : 'Offline'}'),
+                                ),
+                                Chip(
+                                  avatar: Icon(
+                                    _piHealth!.pil ? Icons.check_circle : Icons.error,
+                                    size: 16,
+                                    color: _piHealth!.pil ? Colors.green : Colors.red,
+                                  ),
+                                  label: Text('Path Planner (:8766) ${_piHealth!.pil ? 'Online' : 'Offline'}'),
+                                ),
+                              ]),
+                            ],
                           ],
                         ),
                       ),

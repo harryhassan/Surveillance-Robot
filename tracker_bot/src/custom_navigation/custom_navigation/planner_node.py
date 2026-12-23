@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import math
 import threading
 import time
@@ -16,6 +17,7 @@ from std_msgs.msg import Bool, String
 import tf2_ros
 
 from custom_navigation.astar import AStarPlanner
+from custom_navigation.bspline_smoother import PathSmootherCore
 from custom_navigation.grid_map import GridMap
 from custom_navigation.pil_uart_client import (
     PilPlanError,
@@ -184,6 +186,15 @@ class IAStarPlannerNode(Node):
         self._pil_busy: bool = False
         self._queued_goal: Optional[Tuple[float, float]] = None
         self._last_pil_plan_mono: float = -1e9
+        self._pi_connected: bool = False
+        self._probe_busy: bool = False
+        self._active_engine: str = "local_astar"
+        self._last_elapsed_sec: Optional[float] = None
+        self._last_waypoints: int = 0
+        self._last_traj_pts: int = 0
+        self._last_map_sent: bool = False
+        self._last_error: str = ""
+        self._local_smoother = PathSmootherCore(num_points=160)
 
         self.tf_buffer = tf2_ros.Buffer()
         self.tf_listener = tf2_ros.TransformListener(self.tf_buffer, self)
@@ -192,6 +203,7 @@ class IAStarPlannerNode(Node):
         self.path_pub = self.create_publisher(Path, "/planned_path", latched)
         self.smooth_pub = self.create_publisher(Path, "/smoothed_path", latched)
         self.status_pub = self.create_publisher(String, "/nav_status", 10)
+        self.info_pub = self.create_publisher(String, "/planner_info", latched)
 
         self.create_subscription(OccupancyGrid, "/map", self._map_cb, latched)
         self.create_subscription(PoseWithCovarianceStamped, "/amcl_pose", self._amcl_cb, 10)
@@ -203,6 +215,10 @@ class IAStarPlannerNode(Node):
 
         if self.replan_interval_sec > 0.0:
             self.create_timer(self.replan_interval_sec, self._replan_timer_cb)
+        if isinstance(self.pil_client, PilWsClient):
+            self.create_timer(5.0, self._probe_pi_timer_cb)
+            self._probe_pi_timer_cb()
+        self._publish_planner_info()
 
         if isinstance(self.pil_client, PilWsClient):
             mode_str = f"PIL WebSocket ({self.pil_client.ws_url})"
@@ -219,6 +235,48 @@ class IAStarPlannerNode(Node):
         msg = String()
         msg.data = status
         self.status_pub.publish(msg)
+
+    def _publish_planner_info(self) -> None:
+        payload = {
+            "engine": self._active_engine,
+            "pil_enabled": bool(self.pil_enabled),
+            "pi_connected": bool(self._pi_connected),
+            "ws_url": self.pil_ws_url if isinstance(self.pil_client, PilWsClient) else "",
+            "last_elapsed_sec": round(self._last_elapsed_sec, 3) if self._last_elapsed_sec is not None else None,
+            "waypoints": self._last_waypoints,
+            "trajectory_pts": self._last_traj_pts,
+            "map_sent": bool(self._last_map_sent),
+            "last_error": self._last_error,
+        }
+        msg = String()
+        msg.data = json.dumps(payload)
+        self.info_pub.publish(msg)
+
+    def _probe_pi_timer_cb(self) -> None:
+        if not isinstance(self.pil_client, PilWsClient) or self._probe_busy:
+            return
+        self._probe_busy = True
+        client = self.pil_client
+
+        def _worker() -> None:
+            try:
+                ok = client.is_reachable(timeout_sec=1.2)
+                self._pi_connected = ok
+                if ok:
+                    self._active_engine = "pi_ws"
+                    if self._last_error.startswith("Pi unreachable"):
+                        self._last_error = ""
+                else:
+                    self._active_engine = "local_astar" if self.pil_fallback_to_local else "pi_ws"
+                    self._last_error = f"Pi unreachable at {client.ws_url}"
+                if rclpy.ok():
+                    self._publish_planner_info()
+            except Exception:
+                pass
+            finally:
+                self._probe_busy = False
+
+        threading.Thread(target=_worker, daemon=True).start()
 
     def _nav_status_cb(self, msg: String) -> None:
         if msg.data == "reached":
@@ -355,6 +413,27 @@ class IAStarPlannerNode(Node):
             poses.append(make_pose_stamped(wx, wy, yaw, self.map_frame, now))
         path_msg.poses = poses
         self.path_pub.publish(path_msg)
+        # When pil:=true, smoother_node is not launched; publish local smooth path on fallback.
+        if self.pil_enabled:
+            smoothed = self._local_smoother.smooth(pruned, grid_map=self.grid_map)
+            smooth_msg = Path()
+            smooth_msg.header.frame_id = self.map_frame
+            smooth_msg.header.stamp = now
+            smooth_msg.poses = [
+                make_pose_stamped(
+                    px,
+                    py,
+                    face_yaw if idx == len(smoothed) - 1 else yaw,
+                    self.map_frame,
+                    now,
+                )
+                for idx, (px, py, yaw) in enumerate(smoothed)
+            ]
+            self.smooth_pub.publish(smooth_msg)
+            self._last_traj_pts = len(smoothed)
+        self._active_engine = "local_astar"
+        self._last_waypoints = len(pruned)
+        self._publish_planner_info()
         self.get_logger().info(
             f"Planned path ({sx:.2f},{sy:.2f})->({tx:.2f},{ty:.2f}) [human ({gx:.2f},{gy:.2f})]: "
             f"{len(raw_path)} raw -> {len(pruned)} LOS waypoints"
@@ -433,19 +512,34 @@ class IAStarPlannerNode(Node):
             with self._pil_lock:
                 self._last_pil_plan_mono = time.monotonic()
 
+            self._pi_connected = True
+            self._active_engine = "pi_ws" if is_ws else "pi_uart"
+            self._last_elapsed_sec = result.elapsed_sec
+            self._last_waypoints = len(result.waypoints_xy)
+            self._last_traj_pts = len(result.trajectory_xyyaw)
+            self._last_map_sent = result.map_sent
+            self._last_error = ""
+            self._publish_planner_info()
+
             self.get_logger().info(
                 f"[PIL] Pi 3 completed in {result.elapsed_sec:.2f}s (map_sent={result.map_sent}): "
                 f"{len(result.waypoints_xy)} waypoints, {len(result.trajectory_xyyaw)} trajectory pts "
                 f"-> {result.output_dir}"
             )
         except PilPlanError as exc:
-            self.get_logger().error(f"[PIL] Pi 3 UART planning failed: {exc}")
+            self._pi_connected = False
+            self._last_error = str(exc)
+            self.get_logger().error(f"[PIL] Pi 3 {transport_label} planning failed: {exc}")
             if self.pil_fallback_to_local and self.grid_map is not None:
                 self.get_logger().warn("[PIL] Falling back to local laptop A* planner.")
                 self._publish_local_plan(sx, sy, gx, gy, tx, ty)
             else:
+                self._publish_planner_info()
                 self._publish_status("failed")
         except Exception as exc:
+            self._pi_connected = False
+            self._last_error = str(exc)
+            self._publish_planner_info()
             self.get_logger().error(f"[PIL] Unexpected worker error: {exc}")
             self._publish_status("failed")
         finally:

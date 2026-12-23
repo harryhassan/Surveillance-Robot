@@ -78,6 +78,20 @@ Future<List<({String name, String ip})>> listLocalHostIps() async {
   return out;
 }
 
+Future<bool> checkTcpPort(String host, int port, {int timeoutMs = 1500}) async {
+  try {
+    final sock = await Socket.connect(
+      host,
+      port,
+      timeout: Duration(milliseconds: timeoutMs),
+    );
+    sock.destroy();
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 Future<LocalWslProcess> startWslProcess(
   String distro,
   String scriptPath,

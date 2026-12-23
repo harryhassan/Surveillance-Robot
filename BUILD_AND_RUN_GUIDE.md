@@ -182,29 +182,24 @@ flutter run -d chrome
 
 ---
 
-## 5. Raspberry Pi 3 Over WebSockets
+## 5. Raspberry Pi 3 Over WebSockets (One-Click Easy Setup)
 
-### A. DHT11 Temperature & Humidity Sensor (`ws://<pi-ip>:8765`)
-On the Raspberry Pi:
-```bash
-python3 dht11_ws_server.py
+### One-Time Auto-Start Setup on the Pi
+Run from PowerShell (prompts for SSH password — no credentials stored in Git):
+```powershell
+.\scripts\setup_pi.ps1 -PiIp 10.227.101.108 -PiUser pi
 ```
-In the dashboard (**Settings → Raspberry Pi sensor**): enter `ws://<pi-ip>:8765` and tap **Save**. Live readings appear on the **Status** tab.
+This deploys `tracker_bot/pi_worker/{main.py,ws_proto.py}` and enables **two auto-start `systemd` services** on the Pi:
+- `surveillance-dht11.service` → **DHT11 sensor** on `ws://<pi-ip>:8765`
+- `surveillance-pil.service` → **Path Planning (PIL)** on `ws://<pi-ip>:8766` *(uses `--no-plot` for faster responses)*
 
-### B. Path Planning Offload / PIL (`ws://<pi-ip>:8766`)
-Uses zero-dependency pure-Python RFC-6455 WebSockets (`ws_proto.py`) — no extra pip packages required on the Pi!
-
-1. Copy the entire `tracker_bot/pi_worker/` folder (including `ws_proto.py`) to the Raspberry Pi.
-2. On the Raspberry Pi, run:
-   ```bash
-   python3 main.py --ws-listen --ws-port 8766
-   ```
-   *(The original UART mode `python3 main.py --uart-listen` still works too.)*
-3. In the dashboard (**Settings → Raspberry Pi Path Planner (PIL over WebSocket)**):
-   - Toggle **Offload A\* + spline planning to Raspberry Pi** **ON**.
-   - Enter `ws://<pi-ip>:8766`.
-   - Tap **Save**, then stop & start **AMCL / SLAM Auto Map** in the Launcher.
-   - If the Pi is temporarily offline, the planner automatically falls back to local A\* on the laptop.
+### One-Click Connect in Desktop, Android APK, or Web
+1. Open **ROS2 Control → Settings (gear icon)**.
+2. In **Connect Raspberry Pi (DHT11 + Path Planning)**, enter your Pi IP (default `10.227.101.108`).
+3. Tap **Connect Pi** (or **Test Pi** to check `:8765` and `:8766` status chips).
+   - When connected, **path planning runs exclusively on the Raspberry Pi** (and falls back to laptop A\* automatically if the Pi goes offline).
+   - Both **DHT11** and **Raspberry Pi Path Planner (PIL)** cards update live in the **Status** tab across Desktop `.exe`, Android `.apk`, and Web!
+   - Tap **Use Laptop Only** anytime to switch planning back to the laptop.
 
 ---
 

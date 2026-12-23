@@ -513,6 +513,15 @@ class _RosMapScreenState extends State<RosMapScreen> {
         _kv('Localization error', data.localizationError!, warn: true),
       _kv('Exploration', data.explorationStatus ?? '—'),
       _kv('Nav status', data.navStatus ?? '—'),
+      _kv(
+        'Planner',
+        data.piPlannerConnected && data.plannerEngine == 'pi_ws'
+            ? 'Raspberry Pi (PIL)${data.lastPlanElapsedSec != null ? ' · ${data.lastPlanElapsedSec!.toStringAsFixed(2)}s' : ''}'
+            : data.pilEnabled
+                ? 'Laptop fallback (Pi offline)'
+                : 'Laptop (Local A*)',
+        warn: data.pilEnabled && !data.piPlannerConnected,
+      ),
       const SizedBox(height: 8),
       Wrap(spacing: 8, runSpacing: 8, children: [
         OutlinedButton.icon(
