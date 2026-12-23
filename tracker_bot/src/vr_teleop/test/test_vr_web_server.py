@@ -43,7 +43,7 @@ def test_http_server_health_and_static_routes():
             assert resp.status == 200
             data = json.loads(resp.read().decode("utf-8"))
             assert data["ok"] is True
-            assert data["milestone"] == 1
+            assert data["milestone"] == 2
             assert data["port"] == port
 
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as resp:

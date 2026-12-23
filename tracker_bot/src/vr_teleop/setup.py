@@ -32,6 +32,7 @@ setup(
     entry_points={
         "console_scripts": [
             "vr_web_server = vr_teleop.web_server:main",
+            "vr_cmd_watchdog = vr_teleop.cmd_watchdog:main",
         ],
     },
 )
