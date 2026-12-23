@@ -404,7 +404,7 @@
 
         <sensor name="tb3_rgb_camera" type="camera">
           <always_on>1</always_on>
-          <update_rate>10</update_rate>
+          <update_rate>25</update_rate>
           <visualize>true</visualize>
           <topic>/tb3_camera/image_raw</topic>
           <pose>0.064 -0.047 0.107 0 0 0</pose>

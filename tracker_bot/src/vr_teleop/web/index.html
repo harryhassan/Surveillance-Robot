@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>TurtleBot3 Quest 2 WebXR Teleop</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0d1117;
+      --panel: rgba(22, 27, 34, 0.88);
+      --border: rgba(240, 246, 252, 0.14);
+      --accent: #2ea043;
+      --teal: #2dd4bf;
+      --warn: #f59e0b;
+      --bad: #f85149;
+      --text: #e6edf3;
+      --muted: #8b949e;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+    #xr-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .hud {
+      position: fixed;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      pointer-events: none;
+      z-index: 10;
+    }
+    .card {
+      pointer-events: auto;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      backdrop-filter: blur(8px);
+    }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--bad);
+      display: inline-block;
+      box-shadow: 0 0 8px rgba(248, 81, 73, 0.55);
+    }
+    .dot.ok {
+      background: var(--accent);
+      box-shadow: 0 0 8px rgba(46, 160, 67, 0.65);
+    }
+    .dot.warn {
+      background: var(--warn);
+      box-shadow: 0 0 8px rgba(245, 158, 11, 0.65);
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-top: 8px;
+    }
+    select, button {
+      background: #21262d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 13px;
+    }
+    #enter-vr-btn {
+      background: #0d9488;
+      border-color: #14b8a6;
+      color: #fff;
+      font-weight: 600;
+      padding: 9px 18px;
+      cursor: pointer;
+    }
+    #enter-vr-btn:disabled {
+      background: #30363d;
+      border-color: var(--border);
+      color: var(--muted);
+      cursor: not-allowed;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(74px, auto));
+      gap: 14px;
+      font-size: 12px;
+    }
+    .metric-label {
+      color: var(--muted);
+      display: block;
+      font-size: 11px;
+    }
+    .metric-val {
+      font-weight: 600;
+      font-size: 15px;
+      font-variant-numeric: tabular-nums;
+      color: var(--teal);
+    }
+    .status-line {
+      position: fixed;
+      bottom: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      color: var(--muted);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="xr-canvas"></canvas>
+
+  <div class="hud">
+    <div class="card">
+      <div class="title">
+        <span id="ros-dot" class="dot"></span>
+        <span id="ros-status">ROSBridge: connecting…</span>
+        <span style="color: var(--muted); font-weight: 400;">· Milestone 1 (Video)</span>
+      </div>
+      <div class="controls">
+        <label for="topic-select" style="font-size:12px; color: var(--muted);">Camera:</label>
+        <select id="topic-select">
+          <option value="/tb3_camera/image_raw/compressed" selected>/tb3_camera/image_raw/compressed</option>
+          <option value="/camera/image_raw/compressed">/camera/image_raw/compressed</option>
+        </select>
+        <button id="enter-vr-btn" disabled>Checking WebXR…</button>
+      </div>
+    </div>
+
+    <div class="card metrics">
+      <div><span class="metric-label">RX FPS</span><span id="m-rx-fps" class="metric-val">0.0</span></div>
+      <div><span class="metric-label">Display FPS</span><span id="m-disp-fps" class="metric-val">0.0</span></div>
+      <div><span class="metric-label">Dropped</span><span id="m-dropped" class="metric-val">0</span></div>
+      <div><span class="metric-label">Decode ms</span><span id="m-decode" class="metric-val">—</span></div>
+      <div><span class="metric-label">Frame</span><span id="m-size" class="metric-val">—</span></div>
+    </div>
+  </div>
+
+  <div class="status-line">
+    <span id="xr-hint">Open http://localhost:8088/ in Meta Quest Browser via USB adb reverse.</span>
+    <span id="ws-url">ws://localhost:9090</span>
+  </div>
+
+  <script src="./vendor/roslib.min.js"></script>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
